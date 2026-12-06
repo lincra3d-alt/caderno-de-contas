@@ -113,8 +113,9 @@ export default function CardsSection({ householdId, user, cards, entries, select
   return (
     <div style={{ marginBottom: 34 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", color: "var(--ink-soft)" }}>
-          MEUS CARTÕES
+        <div>
+          <h2 className="cdc-section-title">Meus cartões</h2>
+          <div className="cdc-section-sub">Clique num cartão para ver a fatura do mês</div>
         </div>
         <button
           onClick={() => setShowForm((s) => !s)}

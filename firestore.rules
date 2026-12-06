@@ -1,0 +1,115 @@
+rules_version = '2';
+
+// Regras do Firestore do Caderno de Contas.
+// Para publicar: Firebase > Firestore > Regras, colar este arquivo e Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function household(hid) {
+      return get(/databases/$(database)/documents/households/$(hid)).data;
+    }
+
+    function isMember(hid) {
+      return signedIn() && uid() in household(hid).members;
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Documento privado de cada pessoa (lista dos cadernos dela).
+    match /users/{userId} {
+      allow read, write: if signedIn() && uid() == userId;
+    }
+
+    // Perfil que os outros membros enxergam: só nome e foto.
+    match /perfis/{userId} {
+      allow read: if signedIn();
+      allow write: if signedIn() && uid() == userId
+                   && request.resource.data.keys().hasOnly(['name', 'photo'])
+                   && request.resource.data.name is string && request.resource.data.name.size() <= 120
+                   && request.resource.data.photo is string && request.resource.data.photo.size() <= 1000;
+    }
+
+    // Convite para entrar num caderno. Só o dono cria, vale no máximo 8 dias.
+    // Quem tem o código consegue ler aquele convite, mas ninguém lista todos.
+    match /convites/{codigo} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+                    && codigo.size() >= 8
+                    && request.resource.data.criadoPor == uid()
+                    && household(request.resource.data.householdId).ownerId == uid()
+                    && request.resource.data.expiraEm is timestamp
+                    && request.resource.data.expiraEm <= request.time + duration.value(8, 'd');
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.criadoPor == uid();
+    }
+
+    function conviteValido(hid, codigo) {
+      let c = get(/databases/$(database)/documents/convites/$(codigo)).data;
+      return c.householdId == hid && c.expiraEm > request.time;
+    }
+
+    match /households/{hid} {
+      allow read: if signedIn() && uid() in resource.data.members;
+
+      allow create: if signedIn()
+                    && request.resource.data.ownerId == uid()
+                    && request.resource.data.members == [uid()];
+
+      allow update: if signedIn() && (
+        // Dono: muda o que quiser, menos o dono, e não sai do próprio caderno.
+        (uid() == resource.data.ownerId
+          && request.resource.data.ownerId == resource.data.ownerId
+          && uid() in request.resource.data.members)
+        ||
+        // Membro: muda nome, categorias e regras, mas não mexe em quem participa.
+        (uid() in resource.data.members
+          && !changed().hasAny(['members', 'ownerId']))
+        ||
+        // Membro saindo: tira só ele mesmo da lista.
+        (uid() in resource.data.members
+          && uid() != resource.data.ownerId
+          && changed().hasOnly(['members'])
+          && request.resource.data.members == resource.data.members.removeAll([uid()]))
+        ||
+        // Entrando com convite válido: só acrescenta ele mesmo no fim da lista.
+        (!(uid() in resource.data.members)
+          && changed().hasOnly(['members', 'convite'])
+          && request.resource.data.members == resource.data.members.concat([uid()])
+          && conviteValido(hid, request.resource.data.convite))
+      );
+
+      allow delete: if signedIn() && uid() == resource.data.ownerId;
+
+      match /lancamentos/{docId} {
+        allow read, write: if isMember(hid);
+      }
+
+      match /dividas/{debtId} {
+        allow read, write: if isMember(hid);
+      }
+    }
+
+    // Link público de acompanhamento de parcelas. Qualquer um com o link lê;
+    // só quem criou o link altera. Links antigos, sem dono, ficam com quem
+    // atualizar primeiro.
+    match /shares/{shareId} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.ownerId == uid();
+      allow update: if signedIn()
+                    && resource.data.get('ownerId', uid()) == uid()
+                    && request.resource.data.ownerId == uid();
+      allow delete: if signedIn() && resource.data.get('ownerId', '') == uid();
+    }
+  }
+}

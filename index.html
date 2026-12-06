@@ -7,6 +7,16 @@
   </head>
   <body style="margin:0;">
     <div id="root"></div>
+    <!-- Formulário oculto para o Netlify reconhecer o envio de dicas do app. -->
+    <form name="dicas" data-netlify="true" netlify-honeypot="bot-field" hidden>
+      <input type="hidden" name="form-name" value="dicas" />
+      <input name="tipo" />
+      <textarea name="mensagem"></textarea>
+      <input name="nome" />
+      <input name="email" />
+      <input name="pagina" />
+      <input name="bot-field" />
+    </form>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

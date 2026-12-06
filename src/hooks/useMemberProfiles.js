@@ -12,7 +12,7 @@ export function useMemberProfiles(members) {
       const entries = await Promise.all(
         members.map(async (uid) => {
           try {
-            const snap = await getDoc(doc(db, "users", uid));
+            const snap = await getDoc(doc(db, "perfis", uid));
             return [uid, snap.exists() ? snap.data() : { name: "Alguém" }];
           } catch {
             return [uid, { name: "Alguém" }];

@@ -14,19 +14,21 @@ import {
 import { formatBRL, monthLabel } from "../lib/theme";
 
 const COLORS = {
-  ink: "#1B2A3D",
-  inkSoft: "#4C5C6E",
-  line: "#AEBBC8",
-  paper: "#E4EAF0",
-  gold: "#B08A34",
-  income: "#2F6E4F",
-  expense: "#B4432A",
+  ink: "#1A2332",
+  inkSoft: "#5B6B7A",
+  line: "#DCE6E3",
+  paper: "#FFFFFF",
+  gold: "#2D8B8B",
+  income: "#1F8A63",
+  expense: "#C0472E",
 };
 
 const tooltipStyle = {
-  fontFamily: "'IBM Plex Mono', monospace",
+  fontFamily: "'Inter', sans-serif",
   fontSize: 12,
   border: `1px solid ${COLORS.line}`,
+  borderRadius: 10,
+  boxShadow: "0 8px 24px rgba(26,35,50,0.12)",
   background: COLORS.paper,
 };
 
@@ -76,10 +78,11 @@ export default function BalanceChart({ entries }) {
   if (monthly.length < 2) return null;
 
   return (
-    <div className="cdc-card" style={{ padding: "16px 16px 8px", marginBottom: 24 }}>
+    <div className="cdc-card" style={{ padding: "20px 20px 10px", marginBottom: 24 }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", color: "var(--ink-soft)" }}>
-          {mode === "mes" ? "ENTRADAS E SAÍDAS POR MÊS" : "EVOLUÇÃO DO SALDO ACUMULADO"}
+        <div>
+          <h2 className="cdc-section-title">{mode === "mes" ? "Entradas e saídas por mês" : "Evolução do saldo acumulado"}</h2>
+          <div className="cdc-section-sub">{mode === "mes" ? "Compare quanto entrou e saiu em cada mês" : "Como o saldo cresceu ao longo do tempo"}</div>
         </div>
         <div style={{ display: "flex", border: "1px solid var(--line)" }}>
           {[

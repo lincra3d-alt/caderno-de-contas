@@ -25,7 +25,7 @@ function greeting() {
   return ["Boa noite", Moon];
 }
 
-export default function WelcomeHeader({ user, entries, currentMonth }) {
+export default function WelcomeHeader({ user, entries, currentMonth, compact = false }) {
   const [saudacao, GreetIcon] = greeting();
   const firstName = (user.displayName || "").trim().split(" ")[0] || "por aqui";
   const today = todayISO();
@@ -60,6 +60,74 @@ export default function WelcomeHeader({ user, entries, currentMonth }) {
   const totalHoje = vencemHoje.reduce((s, e) => s + e.amount, 0);
   const totalAtrasado = atrasadas.reduce((s, e) => s + e.amount, 0);
   const semPendencia = vencemHoje.length === 0 && atrasadas.length === 0 && proximas.length === 0;
+
+  const avisos = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {semPendencia && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: "var(--income)" }}>
+          <CheckCircle2 size={16} />
+          Nenhuma conta pendente por aqui. Tudo em dia!
+        </div>
+      )}
+
+      {atrasadas.length > 0 && (
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 14, color: "var(--expense)" }}>
+          <AlertTriangle size={16} style={{ marginTop: 1, flex: "0 0 auto" }} />
+          <span>
+            <strong>{atrasadas.length}</strong> {atrasadas.length === 1 ? "conta venceu" : "contas venceram"} e continua
+            {atrasadas.length === 1 ? "" : "m"} em aberto, somando{" "}
+            <strong className="mono">{formatBRL(totalAtrasado)}</strong>.
+          </span>
+        </div>
+      )}
+
+      {vencemHoje.length > 0 && (
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 14, color: "var(--ink)" }}>
+          <CalendarClock size={16} color="var(--teal)" style={{ marginTop: 1, flex: "0 0 auto" }} />
+          <span>
+            {vencemHoje.length === 1 ? (
+              <>Hoje vence <strong>{vencemHoje[0].desc}</strong>, de <strong className="mono">{formatBRL(totalHoje)}</strong>.</>
+            ) : (
+              <>Hoje vencem <strong>{vencemHoje.length}</strong> contas, somando <strong className="mono">{formatBRL(totalHoje)}</strong>.</>
+            )}
+          </span>
+        </div>
+      )}
+
+      {proximas.length > 0 && (
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 14, color: "var(--ink-soft)" }}>
+          <CalendarClock size={16} style={{ marginTop: 1, flex: "0 0 auto" }} />
+          <span>
+            Você tem <strong>{proximas.length}</strong> {proximas.length === 1 ? "conta que vence" : "contas que vencem"} nos próximos 7 dias.
+            {" "}A mais próxima é <strong>{proximas[0].desc}</strong>{" "}
+            {proximas[0].dias === 1 ? "amanhã" : `daqui a ${proximas[0].dias} dias`}.
+          </span>
+        </div>
+      )}
+    </div>
+  );
+
+  if (compact) {
+    const alerta = atrasadas.length > 0;
+    return (
+      <div
+        className="cdc-card"
+        style={{
+          padding: "16px 20px",
+          marginBottom: 20,
+          display: "flex",
+          gap: 14,
+          alignItems: "flex-start",
+          borderLeft: `4px solid ${alerta ? "var(--expense)" : semPendencia ? "var(--income)" : "var(--teal)"}`,
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-faint)", marginBottom: 8 }}>Avisos</div>
+          {avisos}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="cdc-card" style={{ padding: "20px 22px", marginBottom: 18 }}>

@@ -22,7 +22,7 @@ export default function ShareView({ id }) {
 
   if (data === null) {
     return (
-      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'IBM Plex Sans', sans-serif", padding: 24 }}>
+      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter', sans-serif", padding: 24 }}>
         <style>{globalStyle}</style>
         <div style={{ textAlign: "center", color: "var(--ink-soft)", fontSize: 14 }}>
           Link não encontrado ou expirado.
@@ -40,7 +40,7 @@ export default function ShareView({ id }) {
   const done = paidCount >= total;
 
   return (
-    <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif" }}>
+    <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
       <style>{globalStyle}</style>
 
       <div style={{ background: "var(--ink)", color: "var(--paper)" }}>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Plus, Trash2, ArrowUpRight, ArrowDownRight, LogOut, Users, Copy, Check, BookOpen, Pencil, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2 } from "lucide-react";
-import { db, watchAuthState, signInWithGoogle, signOutUser } from "./firebase";
+import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2, LayoutDashboard, PlusCircle, CreditCard, ListChecks, ChevronLeft, ChevronRight, Menu, Wallet, Clock, Tag, CalendarDays, CheckCircle, Lock, PiggyBank, Upload } from "lucide-react";
+import { db, watchAuthState, signInWithGoogle } from "./firebase";
 import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import CardsSection from "./components/CardsSection";
@@ -10,8 +10,14 @@ import PendingSummary from "./components/PendingSummary";
 import BalanceChart from "./components/BalanceChart";
 import ShareView from "./components/ShareView";
 import WelcomeHeader from "./components/WelcomeHeader";
+import CadernosBar from "./components/CadernosBar";
+import SharedNotebookView from "./components/SharedNotebookView";
+import QuickEntry from "./components/QuickEntry";
+import ImportDialog from "./components/ImportDialog";
+import LandingPage from "./components/LandingPage";
+import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
-import { theme, cardShadow, globalStyle, formatBRL, formatDateShort, monthKey, monthLabel, addMonths } from "./lib/theme";
+import { theme, cardShadow, globalStyle, formatBRL, formatDateShort, monthKey, monthLabel, monthLabelLong, addMonths } from "./lib/theme";
 import {
   collection,
   addDoc,
@@ -24,7 +30,22 @@ import {
   query,
   orderBy,
   deleteField,
+  writeBatch,
 } from "firebase/firestore";
+
+const ABAS = [
+  { key: "caderno", label: "Visão geral", short: "Início", Icon: LayoutDashboard, sub: "Resumo do mês, avisos e gráficos" },
+  { key: "lancar", label: "Novo lançamento", short: "Lançar", Icon: PlusCircle, sub: "Registre uma despesa ou uma entrada" },
+  { key: "cartoes", label: "Cartões", short: "Cartões", Icon: CreditCard, sub: "Faturas e limites dos seus cartões" },
+  { key: "extrato", label: "Despesas", short: "Despesas", Icon: ListChecks, sub: "Tudo que entrou e saiu no mês" },
+];
+
+function saudacao() {
+  const h = new Date().getHours();
+  if (h < 12) return "Bom dia";
+  if (h < 18) return "Boa tarde";
+  return "Boa noite";
+}
 
 // Quantos meses de uma despesa fixa são lançados de uma vez.
 const RECURRING_MONTHS = 12;
@@ -57,7 +78,7 @@ function LoginScreen() {
   }
 
   return (
-    <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'IBM Plex Sans', sans-serif" }}>
+    <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter', sans-serif" }}>
       <style>{globalStyle}</style>
       <div style={{ textAlign: "center", maxWidth: 340, padding: 24 }}>
         <div className="mono" style={{ fontSize: 12, letterSpacing: "0.18em", color: "var(--ink-soft)", marginBottom: 6 }}>
@@ -99,173 +120,6 @@ function LoginScreen() {
   );
 }
 
-function CadernosBar({ user, householdId, households, switchHousehold, createHousehold, renameHousehold, members, joinHousehold }) {
-  const [open, setOpen] = useState(false);
-  const [code, setCode] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [joinMsg, setJoinMsg] = useState(null);
-  const [joining, setJoining] = useState(false);
-  const [creating, setCreating] = useState(false);
-
-  const active = households.find((h) => h.id === householdId);
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(householdId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // ignore
-    }
-  }
-
-  async function handleJoin(e) {
-    e.preventDefault();
-    setJoining(true);
-    setJoinMsg(null);
-    const result = await joinHousehold(code);
-    setJoining(false);
-    if (result.ok) {
-      setJoinMsg({ ok: true, text: "Você entrou no caderno!" });
-      setCode("");
-    } else {
-      setJoinMsg({ ok: false, text: result.message });
-    }
-  }
-
-  async function handleCreate() {
-    const name = window.prompt("Nome do novo caderno (ex: Pessoal, Casa, Viagem):", "Meu caderno pessoal");
-    if (name === null) return;
-    setCreating(true);
-    await createHousehold(name);
-    setCreating(false);
-  }
-
-  function handleRename() {
-    if (!active) return;
-    const name = window.prompt("Novo nome do caderno:", active.name);
-    if (name === null || !name.trim()) return;
-    renameHousehold(active.id, name);
-  }
-
-  return (
-    <div style={{ borderBottom: "1px solid var(--line)", background: "rgba(255,255,255,0.5)" }}>
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "10px 24px 0" }}>
-        <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 10, alignItems: "center" }}>
-          {households.map((h) => (
-            <button
-              key={h.id}
-              onClick={() => switchHousehold(h.id)}
-              className="cdc-tab"
-              style={{
-                flex: "0 0 auto",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "7px 14px",
-                border: "1px solid var(--line)",
-                cursor: "pointer",
-                fontSize: 12,
-                fontWeight: 600,
-                background: h.id === householdId ? "var(--ink)" : "#fff",
-                color: h.id === householdId ? "var(--paper)" : "var(--ink-soft)",
-                whiteSpace: "nowrap",
-              }}
-            >
-              <BookOpen size={13} />
-              {h.name}
-              {h.members.length > 1 && (
-                <span className="mono" style={{ fontSize: 10, opacity: 0.75 }}>· {h.members.length}</span>
-              )}
-            </button>
-          ))}
-          <button
-            onClick={handleCreate}
-            disabled={creating}
-            className="cdc-btn"
-            style={{ flex: "0 0 auto", display: "flex", alignItems: "center", gap: 4, border: "1px dashed var(--line)", background: "none", cursor: creating ? "default" : "pointer", color: "var(--ink-soft)", fontSize: 12, fontWeight: 600, padding: "7px 12px" }}
-          >
-            <Plus size={13} /> Novo caderno
-          </button>
-        </div>
-      </div>
-
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "0 24px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-          <button
-            onClick={() => setOpen((o) => !o)}
-            style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "none", cursor: "pointer", color: "var(--ink-soft)", fontSize: 13, fontWeight: 600, padding: 0 }}
-          >
-            <Users size={15} />
-            {members.length > 1 ? `${members.length} pessoas neste caderno` : "Convidar pessoas"}
-          </button>
-          <button
-            onClick={handleRename}
-            style={{ display: "flex", alignItems: "center", gap: 4, border: "none", background: "none", cursor: "pointer", color: "var(--ink-soft)", fontSize: 12 }}
-          >
-            <Pencil size={12} /> Renomear este caderno
-          </button>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {user.photoURL && (
-            <img src={user.photoURL} alt="" style={{ width: 26, height: 26, borderRadius: "50%" }} />
-          )}
-          <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>{user.displayName}</span>
-          <button
-            onClick={signOutUser}
-            style={{ display: "flex", alignItems: "center", gap: 4, border: "none", background: "none", cursor: "pointer", color: "var(--ink-soft)", fontSize: 12 }}
-          >
-            <LogOut size={13} /> Sair
-          </button>
-        </div>
-      </div>
-
-      {open && (
-        <div style={{ maxWidth: 800, margin: "0 auto", padding: "0 24px 16px", display: "flex", flexWrap: "wrap", gap: 24 }}>
-          <div style={{ flex: "1 1 260px" }}>
-            <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 6 }}>
-              Compartilhe este código para alguém entrar neste caderno:
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <div className="mono" style={{ flex: 1, padding: "8px 10px", background: "var(--paper)", border: "1px solid var(--line)", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {householdId}
-              </div>
-              <button onClick={handleCopy} className="cdc-btn" style={{ display: "flex", alignItems: "center", gap: 4, border: "1px solid var(--line)", background: "#fff", padding: "8px 10px", cursor: "pointer", fontSize: 12 }}>
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? "Copiado" : "Copiar"}
-              </button>
-            </div>
-          </div>
-
-          <form onSubmit={handleJoin} style={{ flex: "1 1 260px" }}>
-            <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 6 }}>
-              Tem um código de convite? Entre em outro caderno:
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Cole o código aqui"
-                className="mono"
-                style={{ flex: 1, padding: "8px 10px", border: "1px solid var(--line)", background: "var(--paper)", fontSize: 12 }}
-              />
-              <button type="submit" disabled={joining} className="cdc-btn" style={{ border: "none", background: "var(--ink)", color: "var(--paper)", padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
-                Entrar
-              </button>
-            </div>
-            {joinMsg && (
-              <div style={{ marginTop: 6, fontSize: 12, color: joinMsg.ok ? "var(--income)" : "var(--expense)" }}>
-                {joinMsg.text}
-              </div>
-            )}
-          </form>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function CategoryBreakdown({ entries }) {
   const byCategory = useMemo(() => {
     const map = {};
@@ -279,10 +133,9 @@ function CategoryBreakdown({ entries }) {
   if (byCategory.length === 0) return null;
 
   return (
-    <div className="cdc-card" style={{ padding: "16px 18px", marginBottom: 24 }}>
-      <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 12 }}>
-        POR CATEGORIA NO MÊS
-      </div>
+    <div className="cdc-card" style={{ padding: "20px 22px", marginBottom: 24 }}>
+      <h2 className="cdc-section-title">Gastos por categoria</h2>
+      <div className="cdc-section-sub" style={{ marginBottom: 16 }}>As cinco categorias que mais pesaram no mês</div>
       {byCategory.map(([cat, amount]) => {
         const pct = total > 0 ? (amount / total) * 100 : 0;
         return (
@@ -304,7 +157,7 @@ function CategoryBreakdown({ entries }) {
   );
 }
 
-function Ledger({ user, householdId, households, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, categories, addCategory }) {
+function Ledger({ user, householdId, households, sharedHouseholds, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, criarConvite, cancelarConvite, deleteHousehold, leaveHousehold, removeMember, categories, addCategory, regras = {}, saveRule }) {
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -316,6 +169,20 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
   const [hideBalance, setHideBalance] = useState(false);
   const [busca, setBusca] = useState("");
   const [statusFiltro, setStatusFiltro] = useState("todas"); // todas | pendentes | pagas
+  const [sharedOpenId, setSharedOpenId] = useState(null);
+  const [aba, setAba] = useState(() => localStorage.getItem("cdc-aba") || "caderno");
+  const [lancadoMsg, setLancadoMsg] = useState(null);
+  const [menuAberto, setMenuAberto] = useState(false);
+  // Depois que a pessoa escolhe a categoria na mão, o app para de sugerir.
+  const [categoriaManual, setCategoriaManual] = useState(false);
+  const [importAberto, setImportAberto] = useState(false);
+
+  function trocarAba(key) {
+    setAba(key);
+    setLancadoMsg(null);
+    localStorage.setItem("cdc-aba", key);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   const [desc, setDesc] = useState("");
   const [amount, setAmount] = useState("");
@@ -468,6 +335,91 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
     [listaFinal]
   );
 
+  const pendentesDoMes = useMemo(
+    () => monthEntries.filter((e) => e.type === "despesa" && (e.status || "pago") === "pendente").length,
+    [monthEntries]
+  );
+
+  const statsMes = useMemo(() => {
+    let entradas = 0;
+    let saidas = 0;
+    let aPagar = 0;
+    let qtdEntradas = 0;
+    let qtdSaidas = 0;
+    monthEntries.forEach((e) => {
+      if (e.type === "receita") {
+        entradas += e.amount;
+        qtdEntradas += 1;
+      } else {
+        saidas += e.amount;
+        qtdSaidas += 1;
+        if ((e.status || "pago") === "pendente") aPagar += e.amount;
+      }
+    });
+    return { entradas, saidas, aPagar, qtdEntradas, qtdSaidas };
+  }, [monthEntries]);
+
+  // Reserva e investimento não são gasto: saem do "livre" e vão para "guardado".
+  const ehGuardado = (e) => /reserva|invest|poupan|guardad|aplicac/.test(normalizar(e.category));
+  const temCategoriaReserva = categories.some((c) => /reserva|invest|poupan|guardad/.test(normalizar(c)));
+
+  const hero = useMemo(() => {
+    let entradas = 0;
+    let pagas = 0;
+    let comprometido = 0;
+    let qtdComprometido = 0;
+    let guardadoMes = 0;
+    monthEntries.forEach((e) => {
+      if (e.type === "receita") {
+        entradas += e.amount;
+        return;
+      }
+      if (ehGuardado(e)) {
+        guardadoMes += e.amount;
+        return;
+      }
+      if ((e.status || "pago") === "pendente") {
+        comprometido += e.amount;
+        qtdComprometido += 1;
+      } else {
+        pagas += e.amount;
+      }
+    });
+    const guardadoTotal = visibleEntries
+      .filter((e) => e.type === "despesa" && ehGuardado(e) && (e.status || "pago") !== "pendente")
+      .reduce((sum, e) => sum + e.amount, 0);
+    const livre = entradas - pagas - comprometido - guardadoMes;
+
+    const hoje = new Date();
+    const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
+    const [y, m] = selectedMonth.split("-").map(Number);
+    const diasNoMes = new Date(y, m, 0).getDate();
+    const dias = selectedMonth === mesAtual ? diasNoMes - hoje.getDate() + 1 : selectedMonth > mesAtual ? diasNoMes : 0;
+    return { entradas, pagas, comprometido, qtdComprometido, guardadoMes, guardadoTotal, livre, dias, porDia: dias > 0 && livre > 0 ? livre / dias : null, saidas: pagas + comprometido };
+  }, [monthEntries, visibleEntries, selectedMonth]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "Se eu parcelar isso hoje, como ficam os próximos meses?"
+  const valorForm = parseValorBR(amount);
+  const parcelasForm = Math.max(2, Math.min(48, parseInt(numParcelas, 10) || 2));
+  const projecao = useMemo(() => {
+    if (repeticao !== "parcelada" || type !== "despesa" || !valorForm || !date) return null;
+    return Array.from({ length: Math.min(parcelasForm, 6) }, (_, i) => {
+      const mk = monthKey(addMonths(date, i));
+      let entradasM = 0;
+      let despesasM = 0;
+      let pendenteM = 0;
+      visibleEntries.forEach((e) => {
+        if (monthKey(e.date) !== mk) return;
+        if (e.type === "receita") entradasM += e.amount;
+        else {
+          despesasM += e.amount;
+          if ((e.status || "pago") === "pendente") pendenteM += e.amount;
+        }
+      });
+      return { mk, pendente: pendenteM, comParcela: pendenteM + valorForm, sobra: entradasM > 0 ? entradasM - despesasM - valorForm : null };
+    });
+  }, [repeticao, type, valorForm, date, parcelasForm, visibleEntries]);
+
   const totalPendenteLista = useMemo(
     () =>
       listaExtrato
@@ -493,38 +445,54 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
     });
   }
 
-  async function handleAdd(e) {
-    e.preventDefault();
-    const value = parseFloat(amount.replace(",", "."));
-    if (!desc.trim() || !value || value <= 0 || !householdId) return;
+  function diasEntre(a, b) {
+    const [y1, m1, d1] = a.split("-").map(Number);
+    const [y2, m2, d2] = b.split("-").map(Number);
+    return Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000);
+  }
 
-    const status = type === "despesa" ? (jaPago ? "pago" : "pendente") : "pago";
-    const targets = [householdId, ...Array.from(alsoAddTo)];
+  // Mesmo valor, mesmo tipo e data a até 2 dias de distância: provável repetido.
+  function confirmarSeRepetido({ value, type: tipo, date: data, desc: texto }) {
+    const parecido = entries.find(
+      (e) => e.type === tipo && Math.abs(e.amount - value) < 0.005 && Math.abs(diasEntre(e.date, data)) <= 2
+    );
+    if (!parecido) return true;
+    return window.confirm(
+      `Parece repetido: já existe "${parecido.desc}" de ${formatBRL(parecido.amount)} em ${formatDateShort(parecido.date)}.\n\nLançar "${texto}" mesmo assim?`
+    );
+  }
+
+  function pedirRegra(descricao, categoria) {
+    const chave = chaveRegra(descricao);
+    if (!chave || !categoria || !saveRule || regras[chave] === categoria) return;
+    const nome = descricao.replace(/\s*\(\d+\/\d+\)\s*$/, "");
+    if (window.confirm(`Usar sempre a categoria "${categoria}" quando aparecer "${nome}"?`)) saveRule(chave, categoria);
+  }
+
+  async function salvarLancamento(d) {
+    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", targets = [householdId] } = d;
+    const status = tipo === "despesa" ? (pago ? "pago" : "pendente") : "pago";
 
     const base = {
-      type,
-      category,
+      type: tipo,
+      category: categoria,
       status,
       addedBy: user.uid,
       authorName: user.displayName,
       authorPhoto: user.photoURL,
-      ...(cardId && type === "despesa" ? { cardId } : {}),
+      ...(cartaoId && tipo === "despesa" ? { cardId: cartaoId } : {}),
     };
 
-    const parcelasCount = Math.max(2, Math.min(48, parseInt(numParcelas, 10) || 2));
+    const parcelasCount = Math.max(2, Math.min(48, parseInt(nParc, 10) || 2));
 
     // Mês da fatura: só a compra avulsa é empurrada pelo fechamento.
     // Parcela e despesa fixa já nascem com uma data por mês.
-    const cartaoEscolhido = cartoes.find((c) => c.id === cardId);
-    const faturaBase =
-      cartaoEscolhido && repeticao === "unica"
-        ? faturaMesDaCompra(date, cartaoEscolhido.diaFechamento)
-        : null;
-    const faturaDoMesDe = (dataISO) =>
-      cartaoEscolhido ? { faturaMes: faturaBase || dataISO.slice(0, 7) } : {};
+    const cartaoEscolhido = tipo === "despesa" ? cartoes.find((c) => c.id === cartaoId) : null;
+    const faturaBase = cartaoEscolhido && rep === "unica" ? faturaMesDaCompra(data, cartaoEscolhido.diaFechamento) : null;
+    const faturaDoMesDe = (dataISO) => (cartaoEscolhido ? { faturaMes: faturaBase || dataISO.slice(0, 7) } : {});
 
     try {
-      if (repeticao === "parcelada" && parcelasCount > 1) {
+      if (rep === "parcelada" && parcelasCount > 1) {
         await Promise.all(
           targets.map(async (hid) => {
             const groupId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${hid.slice(0, 4)}`;
@@ -532,10 +500,10 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
               Array.from({ length: parcelasCount }, (_, i) =>
                 addDoc(collection(db, "households", hid, "lancamentos"), {
                   ...base,
-                  desc: `${desc.trim()} (${i + 1}/${parcelasCount})`,
+                  desc: `${texto.trim()} (${i + 1}/${parcelasCount})`,
                   amount: value,
-                  date: addMonths(date, i),
-                  ...faturaDoMesDe(addMonths(date, i)),
+                  date: addMonths(data, i),
+                  ...faturaDoMesDe(addMonths(data, i)),
                   installmentGroupId: groupId,
                   installmentIndex: i + 1,
                   installmentTotal: parcelasCount,
@@ -544,7 +512,7 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
             );
           })
         );
-      } else if (repeticao === "fixa") {
+      } else if (rep === "fixa") {
         // Despesa fixa não tem total fechado: lançamos os próximos meses e,
         // quando estiver acabando, o app avisa para estender.
         await Promise.all(
@@ -555,10 +523,10 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
                 addDoc(collection(db, "households", hid, "lancamentos"), {
                   ...base,
                   status: i === 0 ? status : "pendente",
-                  desc: desc.trim(),
+                  desc: texto.trim(),
                   amount: value,
-                  date: addMonths(date, i),
-                  ...faturaDoMesDe(addMonths(date, i)),
+                  date: addMonths(data, i),
+                  ...faturaDoMesDe(addMonths(data, i)),
                   recurringGroupId: groupId,
                   recorrente: true,
                 })
@@ -571,24 +539,105 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
           targets.map((hid) =>
             addDoc(collection(db, "households", hid, "lancamentos"), {
               ...base,
-              desc: desc.trim(),
+              desc: texto.trim(),
               amount: value,
-              date,
-              ...faturaDoMesDe(date),
+              date: data,
+              ...faturaDoMesDe(data),
             })
           )
         );
       }
-      setDesc("");
-      setAmount("");
-      setRepeticao("unica");
-      setNumParcelas(2);
-      setJaPago(false);
-      setAlsoAddTo(new Set());
+      return true;
     } catch (err) {
       console.error(err);
       setSaveError(true);
+      return false;
     }
+  }
+
+  async function handleAdd(e) {
+    e.preventDefault();
+    const value = parseValorBR(amount);
+    if (!desc.trim() || !value || value <= 0 || !householdId) return;
+    const dados = {
+      desc: desc.trim(),
+      value,
+      type,
+      category,
+      date,
+      repeticao,
+      numParcelas,
+      jaPago,
+      cardId,
+      targets: [householdId, ...Array.from(alsoAddTo)],
+    };
+    if (repeticao === "unica" && !confirmarSeRepetido(dados)) return;
+    const ok = await salvarLancamento(dados);
+    if (!ok) return;
+    setDesc("");
+    setAmount("");
+    setRepeticao("unica");
+    setNumParcelas(2);
+    setJaPago(false);
+    setAlsoAddTo(new Set());
+    setCategoriaManual(false);
+    setLancadoMsg(`"${dados.desc}" lançado com sucesso.`);
+  }
+
+  // Grava as linhas revisadas do extrato. Conta corrente entra paga; fatura de
+  // cartão entra a pagar, na fatura do mês certo pelo dia de fechamento.
+  async function handleImport(linhas, { cardId: cartaoId, arquivo }) {
+    if (!householdId || !linhas.length) return 0;
+    const cartao = cartaoId ? cartoes.find((c) => c.id === cartaoId) : null;
+    try {
+      for (let i = 0; i < linhas.length; i += 400) {
+        const lote = writeBatch(db);
+        linhas.slice(i, i + 400).forEach((l) => {
+          const ref = doc(collection(db, "households", householdId, "lancamentos"));
+          lote.set(ref, {
+            type: l.type,
+            category: l.category,
+            status: cartao && l.type === "despesa" ? "pendente" : "pago",
+            desc: l.desc,
+            amount: l.amount,
+            date: l.date,
+            addedBy: user.uid,
+            authorName: user.displayName,
+            authorPhoto: user.photoURL,
+            importId: l.importId,
+            importadoDe: arquivo,
+            ...(cartao && l.type === "despesa" ? { cardId: cartao.id, faturaMes: faturaMesDaCompra(l.date, cartao.diaFechamento) } : {}),
+          });
+        });
+        await lote.commit();
+      }
+      return linhas.length;
+    } catch (err) {
+      console.error(err);
+      setSaveError(true);
+      return 0;
+    }
+  }
+
+  async function salvarRapido(r) {
+    if (!householdId) return false;
+    if (r.repeticao === "unica" && !confirmarSeRepetido(r)) return false;
+    return salvarLancamento(r);
+  }
+
+  // Leva o que foi digitado no lançamento rápido para o formulário completo.
+  function detalharRapido(r) {
+    setDesc(r.desc);
+    setAmount(r.value ? String(r.value).replace(".", ",") : "");
+    setType(r.type);
+    if (r.category) setCategory(r.category);
+    setCategoriaManual(true);
+    setDate(r.date);
+    setRepeticao(r.repeticao);
+    setNumParcelas(r.numParcelas);
+    setJaPago(r.jaPago);
+    setCardId(r.cardId || "");
+    trocarAba("lancar");
   }
 
   async function handleDelete(id, escopo = "este") {
@@ -733,6 +782,10 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
     if (!householdId) return;
     const alvo = entries.find((e) => e.id === id);
     if (!alvo) return;
+    if (changes.category && changes.category !== alvo.category) {
+      const descricao = changes.desc || alvo.desc;
+      setTimeout(() => pedirRegra(descricao, changes.category), 400);
+    }
 
     try {
       if (escopo !== "este" && (alvo.installmentGroupId || alvo.recurringGroupId)) {
@@ -775,8 +828,8 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
       const target = entries.find((e) => e.id === id);
       if (target?.installmentGroupId) {
         const shareRef = doc(db, "shares", target.installmentGroupId);
-        const shareSnap = await getDoc(shareRef);
-        if (shareSnap.exists()) {
+        const shareSnap = await getDoc(shareRef).catch(() => null);
+        if (shareSnap?.exists()) {
           const groupEntries = entries
             .map((e) => (e.id === id ? { ...e, ...changes } : e))
             .filter((e) => e.installmentGroupId === target.installmentGroupId)
@@ -785,10 +838,11 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
             shareRef,
             {
               parcelas: groupEntries.map((g) => ({ index: g.installmentIndex, date: g.date, status: g.status || "pago" })),
+              ownerId: user.uid,
               updatedAt: Date.now(),
             },
             { merge: true }
-          );
+          ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));
         }
       }
     } catch (err) {
@@ -805,8 +859,8 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
       const target = entries.find((e) => e.id === id);
       if (target?.installmentGroupId) {
         const shareRef = doc(db, "shares", target.installmentGroupId);
-        const shareSnap = await getDoc(shareRef);
-        if (shareSnap.exists()) {
+        const shareSnap = await getDoc(shareRef).catch(() => null);
+        if (shareSnap?.exists()) {
           const groupEntries = entries
             .map((e) => (e.id === id ? { ...e, status: newStatus } : e))
             .filter((e) => e.installmentGroupId === target.installmentGroupId)
@@ -815,10 +869,11 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
             shareRef,
             {
               parcelas: groupEntries.map((g) => ({ index: g.installmentIndex, date: g.date, status: g.status || "pago" })),
+              ownerId: user.uid,
               updatedAt: Date.now(),
             },
             { merge: true }
-          );
+          ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));
         }
       }
     } catch (err) {
@@ -827,26 +882,15 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
     }
   }
 
-  return (
-    <div style={{ ...theme, fontFamily: "'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif", background: "var(--paper)", color: "var(--ink)", minHeight: "100vh" }}>
-      <style>{globalStyle}</style>
+  const consultando = Boolean(sharedOpenId && sharedHouseholds.some((h) => h.id === sharedOpenId));
+  const abaAtual = ABAS.find((a) => a.key === aba) || ABAS[0];
+  const navItems = ABAS.map((a) => ({ ...a, badge: a.key === "extrato" && pendentesDoMes > 0 ? pendentesDoMes : null }));
+  const primeiroNome = (user.displayName || "").trim().split(" ")[0];
+  const iMes = availableMonths.indexOf(selectedMonth);
 
-      <div style={{ background: "var(--ink)", color: "var(--paper)" }}>
-        <div style={{ maxWidth: 800, margin: "0 auto", padding: "32px 24px 22px" }}>
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-            <div>
-              <div className="mono" style={{ fontSize: 12, letterSpacing: "0.18em", opacity: 0.65, marginBottom: 5 }}>
-                {(activeHousehold?.name || "CADERNO").toUpperCase()}
-              </div>
-              <h1 style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: "-0.01em" }}>Caderno de Contas</h1>
-            </div>
-            <div className="mono" style={{ fontSize: 11, opacity: 0.6, textAlign: "right" }}>
-              {new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })}
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="cdc-perf" />
+  return (
+    <div className="cdc-shell" style={{ ...theme, fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", fontSize: 14, background: "var(--paper)", color: "var(--ink)" }}>
+      <style>{globalStyle}</style>
 
       <CadernosBar
         user={user}
@@ -857,311 +901,435 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
         renameHousehold={renameHousehold}
         members={members}
         joinHousehold={joinHousehold}
+        criarConvite={criarConvite}
+        cancelarConvite={cancelarConvite}
+        deleteHousehold={deleteHousehold}
+        leaveHousehold={leaveHousehold}
+        removeMember={removeMember}
+        profiles={profiles}
+        entries={entries}
+        cartoes={cartoes}
+        sharedHouseholds={sharedHouseholds}
+        openSharedId={sharedOpenId}
+        onOpenShared={setSharedOpenId}
+        navItems={navItems}
+        aba={aba}
+        onTab={trocarAba}
+        onImportar={() => setImportAberto(true)}
+        mobileOpen={menuAberto}
+        onCloseMobile={() => setMenuAberto(false)}
       />
 
-      <div style={{ maxWidth: 800, margin: "0 auto", padding: "28px 24px 64px" }}>
-
-        {members.length > 1 && (
-          <div style={{ display: "flex", border: "1px solid var(--line)", marginBottom: 24, width: "fit-content", boxShadow: cardShadow }}>
-            {[
-              ["todos", "Todos juntos"],
-              ["meu", "Só o meu"],
-              ["comparar", "Comparar"],
-            ].map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => setViewMode(key)}
-                className="cdc-tab"
-                style={{
-                  padding: "9px 18px",
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  background: viewMode === key ? "var(--ink)" : "#fff",
-                  color: viewMode === key ? "var(--paper)" : "var(--ink-soft)",
-                }}
-              >
-                {label}
-              </button>
-            ))}
+      <div className="cdc-main">
+        <div className="cdc-mobilebar">
+          <button onClick={() => setMenuAberto(true)} aria-label="Abrir menu" style={{ border: "none", background: "none", color: "var(--cream)", display: "flex", padding: 4, cursor: "pointer" }}>
+            <Menu size={22} />
+          </button>
+          <span style={{ width: 28, height: 28, borderRadius: 8, background: "var(--teal)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+            <Wallet size={15} color="#fff" />
+          </span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>Caderno de Contas</div>
+            <div style={{ fontSize: 11, color: "rgba(241,250,238,0.6)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{activeHousehold?.name}</div>
           </div>
+        </div>
+
+        {!consultando && (
+          <header className="cdc-topbar">
+            <div className="cdc-topbar-inner">
+              <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                <div style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+                  {saudacao()}{primeiroNome ? `, ${primeiroNome}` : ""} · {activeHousehold?.name}
+                </div>
+                <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: "-0.02em", margin: "2px 0 0" }}>{abaAtual.label}</h1>
+              </div>
+
+              {members.length > 1 && aba !== "lancar" && (
+                <div className="cdc-seg">
+                  {[
+                    ["todos", "Todos"],
+                    ["meu", "Só o meu"],
+                    ["comparar", "Comparar"],
+                  ].map(([key, label]) => (
+                    <button key={key} onClick={() => setViewMode(key)} className={viewMode === key ? "ativo" : ""}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {aba !== "lancar" && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <button className="cdc-icon-btn" onClick={() => iMes > 0 && setSelectedMonth(availableMonths[iMes - 1])} disabled={iMes <= 0} aria-label="Mês anterior">
+                    <ChevronLeft size={16} />
+                  </button>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 150, justifyContent: "center", fontSize: 14, fontWeight: 600 }}>
+                    <CalendarDays size={15} color="var(--teal)" />
+                    <span>{monthLabelLong(selectedMonth).replace(/^./, (c) => c.toUpperCase())}</span>
+                  </div>
+                  <button className="cdc-icon-btn" onClick={() => iMes < availableMonths.length - 1 && setSelectedMonth(availableMonths[iMes + 1])} disabled={iMes >= availableMonths.length - 1} aria-label="Próximo mês">
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              )}
+
+              {aba !== "lancar" && (
+                <button className="cdc-btn-primary cdc-hide-sm" onClick={() => trocarAba("lancar")}>
+                  <Plus size={16} /> Novo lançamento
+                </button>
+              )}
+            </div>
+          </header>
         )}
+
+        <main className={`cdc-page${aba === "lancar" && !consultando ? " cdc-page-narrow" : ""}`}>
+        {consultando ? (
+          <SharedNotebookView
+            user={user}
+            household={sharedHouseholds.find((h) => h.id === sharedOpenId)}
+            myHousehold={activeHousehold}
+            myEntries={entries}
+            myCartoes={cartoes}
+            addCategory={addCategory}
+            onClose={() => setSharedOpenId(null)}
+            onLeave={async (semConfirmar) => {
+              const alvo = sharedHouseholds.find((h) => h.id === sharedOpenId);
+              if (!alvo) return;
+              if (!semConfirmar && !window.confirm(`Sair de "${alvo.name}"? Você deixa de ver este caderno. O que já foi puxado continua no seu.`)) return;
+              const r = await leaveHousehold(alvo.id);
+              if (r.ok) setSharedOpenId(null);
+              else window.alert(r.message);
+            }}
+          />
+        ) : (
+        <>
+
 
         {viewMode === "comparar" ? (
           <CompareView entries={entries} members={members} profiles={profiles} />
         ) : (
           <>
-            <WelcomeHeader user={user} entries={visibleEntries} currentMonth={selectedMonth} />
+            {aba === "caderno" && (
+            <>
+            <QuickEntry categories={categories} cartoes={cartoes} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} />
 
-            <div style={{ display: "flex", gap: 14, marginBottom: 22, flexWrap: "wrap" }}>
-              <div className="cdc-card" style={{ flex: "1 1 300px", padding: "18px 20px" }}>
-                <div className="cdc-accent" style={{ borderLeftColor: displayedBalance >= 0 ? "var(--income)" : "var(--expense)" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span style={{ fontSize: 12, color: "var(--ink-soft)", fontWeight: 600 }}>
-                      {balanceScope === "mes" ? `Saldo de ${monthLabel(selectedMonth)}` : "Saldo geral"}
-                    </span>
-                    <button
-                      onClick={() => setHideBalance((v) => !v)}
-                      aria-label={hideBalance ? "Mostrar saldo" : "Esconder saldo"}
-                      style={{ border: "none", background: "none", cursor: "pointer", color: "var(--ink-soft)", display: "flex", padding: 0 }}
-                    >
-                      {hideBalance ? <EyeOff size={15} /> : <Eye size={15} />}
-                    </button>
-                  </div>
-                  <div
-                    className="mono"
-                    style={{
-                      fontSize: 27,
-                      fontWeight: 700,
-                      lineHeight: 1.2,
-                      marginTop: 4,
-                      color: displayedBalance >= 0 ? "var(--income)" : "var(--expense)",
-                    }}
-                  >
-                    {loading ? "..." : hideBalance ? "R$ ••••••" : formatBRL(displayedBalance)}
-                  </div>
+            <div className="cdc-kpis">
+              <div className="cdc-card cdc-kpi" style={{ background: "var(--ink)", borderColor: "var(--ink)", color: "var(--cream)" }}>
+                <div className="cdc-kpi-head" style={{ color: "rgba(241,250,238,0.7)" }}>
+                  <span>Livre para gastar</span>
+                  <button onClick={() => setHideBalance((v) => !v)} aria-label={hideBalance ? "Mostrar valores" : "Esconder valores"} style={{ border: "none", background: "none", cursor: "pointer", color: "rgba(241,250,238,0.6)", display: "flex", padding: 0 }}>
+                    {hideBalance ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
                 </div>
-                <select
-                  value={balanceScope}
-                  onChange={(e) => setBalanceScope(e.target.value)}
-                  style={{ marginTop: 14, fontSize: 11, padding: "6px 8px", border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink-soft)", width: "100%" }}
-                >
-                  <option value="mes">Valor do mês selecionado</option>
-                  <option value="total">Valor de todo o período</option>
-                </select>
+                <div className="cdc-kpi-value mono" style={{ fontSize: 28, color: hero.livre >= 0 ? "var(--seafoam)" : "#FF9D85" }}>
+                  {loading ? "..." : hideBalance ? "R$ ••••••" : formatBRL(hero.livre)}
+                </div>
+                <div className="cdc-kpi-foot" style={{ color: "rgba(241,250,238,0.65)" }}>
+                  {hideBalance
+                    ? "Valores escondidos"
+                    : hero.porDia
+                    ? `≈ ${formatBRL(hero.porDia)} por dia nos próximos ${hero.dias} ${hero.dias === 1 ? "dia" : "dias"}`
+                    : hero.livre < 0
+                    ? "As saídas do mês já passam das entradas"
+                    : "Entradas menos o que saiu, o que vai sair e o que foi guardado"}
+                </div>
               </div>
 
-              <div style={{ flex: "1 1 300px", display: "flex", flexDirection: "column", gap: 14 }}>
-                <div className="cdc-card" style={{ flex: 1, padding: "14px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ width: 32, height: 32, borderRadius: "50%", background: "rgba(47,110,79,0.13)", color: "var(--income)", display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}>
-                      <ArrowUpRight size={17} />
-                    </span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-soft)", letterSpacing: "0.04em" }}>ENTRADAS</span>
-                  </div>
-                  <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: "var(--income)" }}>{formatBRL(totalIncome)}</div>
+              <button
+                className="cdc-card cdc-kpi"
+                onClick={() => {
+                  setStatusFiltro("pendentes");
+                  trocarAba("extrato");
+                }}
+                style={{ textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit" }}
+              >
+                <div className="cdc-kpi-head">
+                  <span>Comprometido no mês</span>
+                  <span className="cdc-kpi-icon" style={{ background: "var(--expense-soft)", color: "var(--expense)" }}><Lock size={17} /></span>
                 </div>
-                <div className="cdc-card" style={{ flex: 1, padding: "14px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ width: 32, height: 32, borderRadius: "50%", background: "rgba(180,67,42,0.13)", color: "var(--expense)", display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}>
-                      <ArrowDownRight size={17} />
-                    </span>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-soft)", letterSpacing: "0.04em" }}>SAÍDAS</span>
+                <div className="cdc-kpi-value mono">{hideBalance ? "R$ ••••" : formatBRL(hero.comprometido)}</div>
+                <div className="cdc-kpi-foot">
+                  {hero.qtdComprometido > 0 ? `${hero.qtdComprometido} contas, parcelas e faturas a pagar · ver lista` : "Nada a pagar neste mês"}
+                </div>
+              </button>
+
+              <div className="cdc-card cdc-kpi">
+                <div className="cdc-kpi-head">
+                  <span>Guardado</span>
+                  <span className="cdc-kpi-icon" style={{ background: "var(--teal-soft)", color: "var(--teal)" }}><PiggyBank size={17} /></span>
+                </div>
+                <div className="cdc-kpi-value mono" style={{ color: "var(--teal)" }}>{hideBalance ? "R$ ••••" : formatBRL(hero.guardadoTotal)}</div>
+                {temCategoriaReserva ? (
+                  <div className="cdc-kpi-foot">{hero.guardadoMes > 0 ? `+ ${formatBRL(hero.guardadoMes)} neste mês` : "Lance na categoria Reserva para somar aqui"}</div>
+                ) : (
+                  <button onClick={() => addCategory("Reserva")} style={{ alignSelf: "flex-start", border: "none", background: "none", padding: 0, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--teal)" }}>
+                    + Criar a categoria Reserva
+                  </button>
+                )}
+              </div>
+
+              <div className="cdc-card cdc-kpi">
+                <div className="cdc-kpi-head">
+                  <span>Entradas e saídas</span>
+                  <span className="cdc-kpi-icon" style={{ background: "var(--income-soft)", color: "var(--income)" }}><Wallet size={17} /></span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--ink-soft)" }}><ArrowUpRight size={14} color="var(--income)" /> Entradas</span>
+                    <strong className="mono" style={{ color: "var(--income)" }}>{hideBalance ? "••••" : formatBRL(hero.entradas)}</strong>
                   </div>
-                  <div className="mono" style={{ fontSize: 18, fontWeight: 700, color: "var(--expense)" }}>{formatBRL(totalExpense)}</div>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--ink-soft)" }}><ArrowDownRight size={14} color="var(--expense)" /> Saídas</span>
+                    <strong className="mono" style={{ color: "var(--expense)" }}>{hideBalance ? "••••" : formatBRL(hero.saidas)}</strong>
+                  </div>
+                </div>
+                <div className="cdc-kpi-foot">
+                  {hero.entradas > 0 ? `${Math.round((hero.saidas / hero.entradas) * 100)}% das entradas já têm destino` : "Nenhuma entrada lançada no mês"}
                 </div>
               </div>
             </div>
 
-            <PendingSummary entries={entries} debts={debts} selectedMonth={selectedMonth} />
+            <WelcomeHeader user={user} entries={visibleEntries} currentMonth={selectedMonth} compact />
 
-            <CategoryBreakdown entries={monthEntries} />
-
-            <BalanceChart entries={entries} />
-
-            <form onSubmit={handleAdd} style={{ border: "1px solid var(--line)", padding: 20, marginBottom: 30, background: "#fff", boxShadow: cardShadow }}>
-              <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 14 }}>
-                NOVO LANÇAMENTO
+            <div className="cdc-grid-2">
+              <div className="cdc-stack">
+                <BalanceChart entries={entries} />
+                <PendingSummary entries={entries} debts={debts} selectedMonth={selectedMonth} />
               </div>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-                <input
-                  type="text"
-                  placeholder="Descrição"
-                  value={desc}
-                  onChange={(ev) => setDesc(ev.target.value)}
-                  style={{ flex: "2 1 180px", padding: "10px 12px", border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontFamily: "inherit", fontSize: 14 }}
-                />
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  placeholder={repeticao === "parcelada" ? "Valor de cada parcela" : repeticao === "fixa" ? "Valor por mês" : "0,00"}
-                  value={amount}
-                  onChange={(ev) => setAmount(ev.target.value)}
-                  className="mono"
-                  style={{ flex: "1 1 100px", padding: "10px 12px", border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 14 }}
-                />
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(ev) => setDate(ev.target.value)}
-                  className="mono"
-                  style={{ flex: "1 1 140px", padding: "10px 12px", border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 13 }}
-                />
+              <div className="cdc-stack">
+                <CategoryBreakdown entries={monthEntries} />
               </div>
+            </div>
+            </>
+            )}
 
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-                <div style={{ display: "flex", border: "1px solid var(--line)" }}>
-                  <button type="button" onClick={() => setType("despesa")} className="cdc-toggle"
-                    style={{ padding: "9px 16px", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, background: type === "despesa" ? "var(--expense)" : "transparent", color: type === "despesa" ? "#fff" : "var(--ink-soft)" }}>
-                    Saída
+            {aba === "lancar" && (
+            <>
+            <QuickEntry categories={categories} cartoes={cartoes} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} autoFocus />
+            <button onClick={() => setImportAberto(true)} className="cdc-card" style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "14px 18px", marginBottom: 20, cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" }}>
+              <span className="cdc-kpi-icon" style={{ background: "var(--teal-soft)", color: "var(--teal)" }}><Upload size={17} /></span>
+              <span style={{ flex: 1 }}>
+                <strong style={{ display: "block", fontSize: 14 }}>Importar extrato do banco</strong>
+                <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>Traga vários lançamentos de uma vez com um arquivo OFX ou CSV. Repetidos são detectados.</span>
+              </span>
+            </button>
+            {lancadoMsg && (
+              <div className="cdc-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 16px", marginBottom: 16, fontSize: 14, color: "var(--income)", borderColor: "rgba(31,138,99,0.3)", background: "rgba(31,138,99,0.06)" }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 8 }}><CheckCircle size={16} /> {lancadoMsg}</span>
+                <button type="button" onClick={() => setAba("extrato")} style={{ border: "none", background: "none", cursor: "pointer", color: "var(--ink)", fontSize: 12, fontWeight: 600, padding: 0 }}>
+                  Ver no extrato
+                </button>
+              </div>
+            )}
+            <form onSubmit={handleAdd} className="cdc-card" style={{ padding: 0, marginBottom: 24 }}>
+              <div style={{ padding: "20px 24px", borderBottom: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <h2 className="cdc-section-title">O que você quer registrar?</h2>
+                  <div className="cdc-section-sub">Preencha os dados e confirme no botão abaixo.</div>
+                </div>
+                <div className="cdc-seg">
+                  <button type="button" onClick={() => setType("despesa")} className={type === "despesa" ? "ativo saida" : ""}>
+                    <ArrowDownRight size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} /> Saída
                   </button>
-                  <button type="button" onClick={() => setType("receita")} className="cdc-toggle"
-                    style={{ padding: "9px 16px", border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600, background: type === "receita" ? "var(--income)" : "transparent", color: type === "receita" ? "#fff" : "var(--ink-soft)" }}>
-                    Entrada
+                  <button type="button" onClick={() => setType("receita")} className={type === "receita" ? "ativo entrada" : ""}>
+                    <ArrowUpRight size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} /> Entrada
                   </button>
                 </div>
+              </div>
 
-                {!showNewCategory ? (
-                  <select
-                    value={category}
+              <div style={{ padding: "22px 24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <label className="cdc-label" htmlFor="f-desc">Descrição</label>
+                  <input
+                    id="f-desc"
+                    type="text"
+                    className="cdc-input"
+                    placeholder={type === "despesa" ? "Ex: Conta de luz, mercado, aluguel" : "Ex: Salário, freela, reembolso"}
+                    value={desc}
                     onChange={(ev) => {
-                      if (ev.target.value === "__new__") {
-                        setShowNewCategory(true);
-                      } else {
-                        setCategory(ev.target.value);
+                      const v = ev.target.value;
+                      setDesc(v);
+                      if (!categoriaManual) {
+                        const sugerida = sugerirCategoria(v, categories, regras);
+                        if (sugerida) setCategory(sugerida);
                       }
                     }}
-                    style={{ padding: "10px 12px", border: "1px solid var(--line)", background: "var(--paper)", color: "var(--ink)", fontSize: 13 }}
-                  >
-                    {categories.map((c) => (<option key={c} value={c}>{c}</option>))}
-                    <option value="__new__">+ Nova categoria...</option>
-                  </select>
-                ) : null}
+                  />
+                </div>
+
+                <div>
+                  <label className="cdc-label" htmlFor="f-valor">
+                    {repeticao === "parcelada" ? "Valor de cada parcela" : repeticao === "fixa" ? "Valor por mês" : "Valor"}
+                  </label>
+                  <div style={{ position: "relative" }}>
+                    <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", fontSize: 14, color: "var(--ink-faint)", fontWeight: 600 }}>R$</span>
+                    <input id="f-valor" type="text" inputMode="decimal" className="cdc-input mono" placeholder="0,00" value={amount} onChange={(ev) => setAmount(ev.target.value)} style={{ paddingLeft: 38, fontWeight: 600 }} />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="cdc-label" htmlFor="f-data">Data</label>
+                  <input id="f-data" type="date" className="cdc-input mono" value={date} onChange={(ev) => setDate(ev.target.value)} />
+                </div>
+
+                <div>
+                  <label className="cdc-label" htmlFor="f-cat">Categoria</label>
+                  {!showNewCategory ? (
+                    <select
+                      id="f-cat"
+                      className="cdc-input"
+                      value={category}
+                      onChange={(ev) => {
+                        if (ev.target.value === "__new__") setShowNewCategory(true);
+                        else {
+                          setCategory(ev.target.value);
+                          setCategoriaManual(true);
+                          if (desc.trim()) {
+                            const chave = chaveRegra(desc);
+                            const sugerida = sugerirCategoria(desc, categories, regras);
+                            if (chave && sugerida && sugerida !== ev.target.value) pedirRegra(desc, ev.target.value);
+                          }
+                        }
+                      }}
+                    >
+                      {categories.map((c) => (<option key={c} value={c}>{c}</option>))}
+                      <option value="__new__">+ Nova categoria...</option>
+                    </select>
+                  ) : (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <input type="text" autoFocus className="cdc-input" placeholder="Nome da categoria" value={newCategoryName} onChange={(ev) => setNewCategoryName(ev.target.value)} />
+                      <button type="button" onClick={handleAddCategory} className="cdc-btn-primary" style={{ padding: "8px 12px" }}>OK</button>
+                      <button type="button" onClick={() => { setShowNewCategory(false); setNewCategoryName(""); }} className="cdc-btn-ghost" aria-label="Cancelar nova categoria"><X size={14} /></button>
+                    </div>
+                  )}
+                </div>
 
                 {type === "despesa" && cartoes.length > 0 && (
-                  <select
-                    value={cardId}
-                    onChange={(ev) => setCardId(ev.target.value)}
-                    style={{ padding: "10px 12px", border: "1px solid var(--line)", background: cardId ? "#fff" : "var(--paper)", color: "var(--ink)", fontSize: 13 }}
-                  >
-                    <option value="">Dinheiro ou débito</option>
-                    {cartoes.map((c) => (<option key={c.id} value={c.id}>Cartão {c.nome}</option>))}
-                  </select>
-                )}
-
-                {showNewCategory && (
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <input
-                      type="text"
-                      autoFocus
-                      placeholder="Nome da categoria"
-                      value={newCategoryName}
-                      onChange={(ev) => setNewCategoryName(ev.target.value)}
-                      style={{ padding: "10px 12px", border: "1px solid var(--line)", background: "var(--paper)", fontSize: 13, width: 140 }}
-                    />
-                    <button type="button" onClick={handleAddCategory} className="cdc-btn" style={{ border: "none", background: "var(--ink)", color: "var(--paper)", padding: "9px 10px", fontSize: 12, cursor: "pointer" }}>
-                      OK
-                    </button>
-                    <button type="button" onClick={() => { setShowNewCategory(false); setNewCategoryName(""); }} style={{ border: "none", background: "none", color: "var(--ink-soft)", fontSize: 12, cursor: "pointer" }}>
-                      Cancelar
-                    </button>
+                  <div>
+                    <label className="cdc-label" htmlFor="f-forma">Forma de pagamento</label>
+                    <select id="f-forma" className="cdc-input" value={cardId} onChange={(ev) => setCardId(ev.target.value)}>
+                      <option value="">Dinheiro, Pix ou débito</option>
+                      {cartoes.map((c) => (<option key={c.id} value={c.id}>Cartão {c.nome}</option>))}
+                    </select>
                   </div>
                 )}
 
-                <button type="submit" className="cdc-btn"
-                  style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, padding: "10px 18px", border: "none", background: "var(--ink)", color: "var(--paper)", fontSize: 13, fontWeight: 600, cursor: "pointer", boxShadow: cardShadow }}>
-                  <Plus size={15} /> Lançar
-                </button>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", color: "var(--ink-soft)" }}>
-                    SE REPETE?
-                  </span>
-                  <div style={{ display: "flex", border: "1px solid var(--line)" }}>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <label className="cdc-label">Se repete?</label>
+                  <div className="cdc-seg">
                     {[
-                      ["unica", "Não, é só uma vez"],
+                      ["unica", "Só uma vez"],
                       ["parcelada", "Parcelada"],
                       ["fixa", "Fixa, todo mês"],
                     ].map(([key, label]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setRepeticao(key)}
-                        className="cdc-toggle"
-                        style={{
-                          padding: "7px 12px",
-                          border: "none",
-                          cursor: "pointer",
-                          fontSize: 12,
-                          fontWeight: 600,
-                          background: repeticao === key ? "var(--ink)" : "#fff",
-                          color: repeticao === key ? "var(--paper)" : "var(--ink-soft)",
-                        }}
-                      >
+                      <button key={key} type="button" onClick={() => setRepeticao(key)} className={repeticao === key ? "ativo" : ""}>
                         {label}
                       </button>
                     ))}
                   </div>
+
+                  {repeticao === "parcelada" && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--ink-soft)", flexWrap: "wrap", marginTop: 12 }}>
+                      <span>Em</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={48}
+                        value={numParcelas}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === "") {
+                            setNumParcelas("");
+                            return;
+                          }
+                          const n = parseInt(raw, 10);
+                          if (!Number.isNaN(n)) setNumParcelas(n);
+                        }}
+                        onBlur={() => {
+                          setNumParcelas((prev) => {
+                            const n = parseInt(prev, 10);
+                            return Math.max(2, Math.min(48, Number.isNaN(n) ? 2 : n));
+                          });
+                        }}
+                        className="cdc-input mono"
+                        style={{ width: 72, padding: "7px 10px" }}
+                      />
+                      <span>
+                        vezes de <strong className="mono">{amount ? formatBRL(parseFloat(amount.replace(",", ".")) || 0) : "R$ 0,00"}</strong>
+                        {" "}· total <strong className="mono">{amount ? formatBRL((parseFloat(amount.replace(",", ".")) || 0) * (numParcelas || 0)) : "R$ 0,00"}</strong>
+                      </span>
+                    </div>
+                  )}
+
+                  {projecao && (
+                    <div style={{ marginTop: 14, border: "1px solid var(--line)", borderRadius: 12, overflow: "hidden" }}>
+                      <div style={{ padding: "10px 14px", background: "var(--paper)", fontSize: 13, fontWeight: 600, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <span>Como ficam os próximos meses com essa parcela</span>
+                        {parcelasForm > 6 && <span style={{ fontWeight: 400, color: "var(--ink-faint)" }}>mostrando 6 de {parcelasForm} meses</span>}
+                      </div>
+                      <div style={{ overflowX: "auto" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                          <thead>
+                            <tr style={{ color: "var(--ink-faint)", fontSize: 12, textAlign: "right" }}>
+                              <th style={{ textAlign: "left", padding: "8px 14px", fontWeight: 600 }}>Mês</th>
+                              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Já a pagar</th>
+                              <th style={{ padding: "8px 10px", fontWeight: 600 }}>Com a parcela</th>
+                              <th style={{ padding: "8px 14px", fontWeight: 600 }}>Sobra</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {projecao.map((p) => (
+                              <tr key={p.mk} style={{ borderTop: "1px solid var(--line)" }}>
+                                <td style={{ padding: "8px 14px", fontWeight: 600 }}>{monthLabel(p.mk)}</td>
+                                <td className="mono" style={{ padding: "8px 10px", textAlign: "right", color: "var(--ink-soft)" }}>{formatBRL(p.pendente)}</td>
+                                <td className="mono" style={{ padding: "8px 10px", textAlign: "right", fontWeight: 600 }}>{formatBRL(p.comParcela)}</td>
+                                <td className="mono" style={{ padding: "8px 14px", textAlign: "right", fontWeight: 700, color: p.sobra === null ? "var(--ink-faint)" : p.sobra >= 0 ? "var(--income)" : "var(--expense)" }}>
+                                  {p.sobra === null ? "sem entradas" : formatBRL(p.sobra)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {projecao.some((p) => p.sobra !== null && p.sobra < 0) && (
+                        <div style={{ padding: "10px 14px", fontSize: 13, color: "var(--expense)", borderTop: "1px solid var(--line)", background: "var(--expense-soft)" }}>
+                          Atenção: em algum desses meses as saídas passam das entradas lançadas.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {repeticao === "fixa" && (
+                    <div style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginTop: 10 }}>
+                      Entra sozinha todo mês a partir da data escolhida, sem valor total fechado. Quando parar de pagar, abra o lançamento e encerre.
+                    </div>
+                  )}
                 </div>
 
-                {repeticao === "parcelada" && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--ink-soft)", flexWrap: "wrap" }}>
-                    <span>Em</span>
-                    <input
-                      type="number"
-                      min={2}
-                      max={48}
-                      value={numParcelas}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        if (raw === "") {
-                          setNumParcelas("");
-                          return;
-                        }
-                        const n = parseInt(raw, 10);
-                        if (!Number.isNaN(n)) setNumParcelas(n);
-                      }}
-                      onBlur={() => {
-                        setNumParcelas((prev) => {
-                          const n = parseInt(prev, 10);
-                          return Math.max(2, Math.min(48, Number.isNaN(n) ? 2 : n));
-                        });
-                      }}
-                      className="mono"
-                      style={{ width: 50, padding: "4px 6px", border: "1px solid var(--line)", background: "var(--paper)", fontSize: 12 }}
-                    />
-                    <span>
-                      vezes de {amount ? formatBRL(parseFloat(amount.replace(",", ".")) || 0) : "R$0,00"} (total {amount ? formatBRL((parseFloat(amount.replace(",", ".")) || 0) * (numParcelas || 0)) : "R$0,00"})
-                    </span>
-                  </div>
-                )}
-
-                {repeticao === "fixa" && (
-                  <div style={{ fontSize: 12, color: "var(--ink-soft)", lineHeight: 1.5 }}>
-                    Vai entrar sozinha todo mês, a partir da data escolhida, sem valor total fechado.
-                    Quando parar de pagar, é só abrir o lançamento e encerrar.
-                  </div>
-                )}
-
                 {type === "despesa" && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", color: "var(--ink-soft)" }}>
-                      SITUAÇÃO
-                    </span>
-                    <div style={{ display: "flex", border: "1px solid var(--line)" }}>
-                      <button
-                        type="button"
-                        onClick={() => setJaPago(false)}
-                        className="cdc-toggle"
-                        style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 12px", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, background: !jaPago ? "var(--expense)" : "#fff", color: !jaPago ? "#fff" : "var(--ink-soft)" }}
-                      >
-                        <Circle size={12} /> Ainda vou pagar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setJaPago(true)}
-                        className="cdc-toggle"
-                        style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 12px", border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, background: jaPago ? "var(--income)" : "#fff", color: jaPago ? "#fff" : "var(--ink-soft)" }}
-                      >
-                        <CheckCircle2 size={12} /> Já paguei
-                      </button>
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label className="cdc-label">Situação</label>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                      <div className="cdc-seg">
+                        <button type="button" onClick={() => setJaPago(false)} className={!jaPago ? "ativo saida" : ""}>
+                          <Circle size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} /> Ainda vou pagar
+                        </button>
+                        <button type="button" onClick={() => setJaPago(true)} className={jaPago ? "ativo entrada" : ""}>
+                          <CheckCircle2 size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} /> Já paguei
+                        </button>
+                      </div>
+                      {repeticao !== "unica" && (
+                        <span style={{ fontSize: 12, color: "var(--ink-faint)" }}>
+                          vale para {repeticao === "parcelada" ? "a primeira parcela" : "o primeiro mês"}, o resto entra a pagar
+                        </span>
+                      )}
                     </div>
-                    {repeticao !== "unica" && (
-                      <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                        vale para {repeticao === "parcelada" ? "a primeira parcela" : "o primeiro mês"}, o resto entra a pagar
-                      </span>
-                    )}
                   </div>
                 )}
 
                 {otherHouseholds.length > 0 && (
-                  <div style={{ marginTop: 6, paddingTop: 10, borderTop: "1px dotted var(--line)" }}>
-                    <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", color: "var(--ink-soft)", marginBottom: 8 }}>
-                      TAMBÉM ADICIONAR EM
-                    </div>
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label className="cdc-label">Também adicionar em</label>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                       {otherHouseholds.map((h) => (
                         <label
@@ -1169,17 +1337,19 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
                           style={{
                             display: "flex",
                             alignItems: "center",
-                            gap: 6,
-                            fontSize: 12,
-                            color: "var(--ink-soft)",
+                            gap: 7,
+                            fontSize: 13,
+                            fontWeight: 500,
+                            color: "var(--ink)",
                             cursor: "pointer",
-                            border: "1px solid var(--line)",
-                            padding: "6px 10px",
-                            background: alsoAddTo.has(h.id) ? "var(--paper-dark)" : "#fff",
+                            border: `1px solid ${alsoAddTo.has(h.id) ? "var(--teal)" : "var(--line-strong)"}`,
+                            borderRadius: 999,
+                            padding: "6px 12px",
+                            background: alsoAddTo.has(h.id) ? "var(--teal-soft)" : "var(--surface)",
                           }}
                         >
                           <input type="checkbox" checked={alsoAddTo.has(h.id)} onChange={() => toggleAlsoAddTo(h.id)} />
-                          <BookOpen size={12} />
+                          <BookOpen size={13} />
                           {h.name}
                         </label>
                       ))}
@@ -1187,8 +1357,27 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
                   </div>
                 )}
               </div>
-            </form>
 
+              <div style={{ padding: "16px 24px", borderTop: "1px solid var(--line)", background: "var(--paper)", borderRadius: "0 0 var(--radius) var(--radius)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+                  {desc.trim() && amount ? (
+                    <>
+                      {type === "despesa" ? "Saída" : "Entrada"} de <strong className="mono" style={{ color: type === "despesa" ? "var(--expense)" : "var(--income)" }}>{formatBRL(parseFloat(amount.replace(",", ".")) || 0)}</strong>
+                      {repeticao === "parcelada" ? ` em ${numParcelas || 2} parcelas` : repeticao === "fixa" ? " todo mês" : ""}
+                    </>
+                  ) : (
+                    "Descrição e valor são obrigatórios."
+                  )}
+                </span>
+                <button type="submit" className="cdc-btn-primary">
+                  <Plus size={16} /> Lançar
+                </button>
+              </div>
+            </form>
+            </>
+            )}
+
+            {aba === "cartoes" && (
             <CardsSection
               householdId={householdId}
               user={user}
@@ -1197,12 +1386,18 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
               selectedMonth={selectedMonth}
               onSelectEntry={setSelectedEntry}
             />
+            )}
 
-            <div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
-                <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.08em", color: "var(--ink-soft)" }}>
-                  EXTRATO {viewMode === "meu" ? "· SÓ O SEU" : ""}
+            {aba === "extrato" && (
+            <div className="cdc-card" style={{ padding: "20px 22px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+                <div>
+                  <h2 className="cdc-section-title">Extrato{viewMode === "meu" ? " · só o seu" : ""}</h2>
+                  <div className="cdc-section-sub">Clique num lançamento para ver detalhes, editar ou marcar como pago.</div>
                 </div>
+                <button className="cdc-btn-ghost" onClick={() => setImportAberto(true)}>
+                  <Upload size={14} /> Importar extrato
+                </button>
                 {!termoBusca && monthEntries.length > 0 && (
                   <div className="mono" style={{ fontSize: 11, color: "var(--ink-soft)" }}>
                     saídas do mês: <span style={{ fontWeight: 700, color: "var(--expense)" }}>
@@ -1235,33 +1430,9 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
                 )}
               </div>
 
-              {!termoBusca && (
-                <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 12, paddingBottom: 2 }}>
-                  {availableMonths.map((m) => (
-                    <button
-                      key={m}
-                      onClick={() => setSelectedMonth(m)}
-                      className="cdc-tab mono"
-                      style={{
-                        flex: "0 0 auto",
-                        padding: "7px 14px",
-                        border: "1px solid var(--line)",
-                        cursor: "pointer",
-                        fontSize: 12,
-                        fontWeight: 600,
-                        background: selectedMonth === m ? "var(--ink)" : "#fff",
-                        color: selectedMonth === m ? "var(--paper)" : "var(--ink-soft)",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {monthLabel(m)}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-                <div style={{ display: "flex", border: "1px solid var(--line)" }}>
+                <div className="cdc-seg">
                   {[
                     ["todas", "Todas", contagemStatus.todas],
                     ["pendentes", "Pendentes", contagemStatus.pendentes],
@@ -1270,26 +1441,8 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
                     <button
                       key={key}
                       onClick={() => setStatusFiltro(key)}
-                      className="cdc-tab"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 5,
-                        padding: "7px 13px",
-                        border: "none",
-                        cursor: "pointer",
-                        fontSize: 12,
-                        fontWeight: 600,
-                        background:
-                          statusFiltro === key
-                            ? key === "pendentes"
-                              ? "var(--expense)"
-                              : key === "pagas"
-                              ? "var(--income)"
-                              : "var(--ink)"
-                            : "#fff",
-                        color: statusFiltro === key ? "#fff" : "var(--ink-soft)",
-                      }}
+                      className={statusFiltro === key ? `ativo${key === "pendentes" ? " saida" : key === "pagas" ? " entrada" : ""}` : ""}
+                      style={{ display: "flex", alignItems: "center", gap: 6 }}
                     >
                       {label}
                       <span className="mono" style={{ fontSize: 10, opacity: 0.8 }}>{n}</span>
@@ -1391,15 +1544,48 @@ function Ledger({ user, householdId, households, switchHousehold, createHousehol
                 </div>
               )}
             </div>
+            )}
           </>
+        )}
+        </>
         )}
 
         {saveError && (
-          <div style={{ marginTop: 16, fontSize: 12, color: "var(--expense)" }}>
+          <div className="cdc-card" style={{ marginTop: 16, padding: "12px 16px", fontSize: 13, color: "var(--expense)" }}>
             Não foi possível conectar ao banco de dados.
           </div>
         )}
+        </main>
+
+        <nav className="cdc-bottomnav">
+          {navItems.map(({ key, short, Icon, badge }) => (
+            <button
+              key={key}
+              className={aba === key && !consultando ? "ativo" : ""}
+              onClick={() => {
+                setSharedOpenId(null);
+                trocarAba(key);
+              }}
+            >
+              <Icon size={20} />
+              {short}
+              {badge ? <span className="cdc-dot">{badge}</span> : null}
+            </button>
+          ))}
+        </nav>
       </div>
+
+      {importAberto && (
+        <ImportDialog
+          categories={categories}
+          cartoes={cartoes}
+          regras={regras}
+          entries={entries}
+          onImport={handleImport}
+          saveRule={saveRule}
+          onClose={() => setImportAberto(false)}
+        />
+      )}
 
       {selectedEntry && (
         <TransactionModal
@@ -1436,6 +1622,7 @@ function AuthenticatedApp() {
   const {
     householdId,
     households,
+    sharedHouseholds,
     members,
     categories,
     loading: hLoading,
@@ -1443,7 +1630,14 @@ function AuthenticatedApp() {
     createHousehold,
     renameHousehold,
     joinHousehold,
+    criarConvite,
+    cancelarConvite,
+    deleteHousehold,
+    leaveHousehold,
+    removeMember,
     addCategory,
+    regras,
+    saveRule,
   } = useHousehold(user || null);
 
   useEffect(() => {
@@ -1456,7 +1650,7 @@ function AuthenticatedApp() {
   }
 
   if (!user) {
-    return <LoginScreen />;
+    return <LandingPage />;
   }
 
   if (hLoading || !householdId) {
@@ -1468,13 +1662,21 @@ function AuthenticatedApp() {
       user={user}
       householdId={householdId}
       households={households}
+      sharedHouseholds={sharedHouseholds}
       switchHousehold={switchHousehold}
       createHousehold={createHousehold}
       renameHousehold={renameHousehold}
       members={members}
       joinHousehold={joinHousehold}
+      criarConvite={criarConvite}
+      cancelarConvite={cancelarConvite}
+      deleteHousehold={deleteHousehold}
+      leaveHousehold={leaveHousehold}
+      removeMember={removeMember}
       categories={categories}
       addCategory={addCategory}
+      regras={regras}
+      saveRule={saveRule}
     />
   );
 }

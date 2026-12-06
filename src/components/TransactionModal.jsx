@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash } from "lucide-react";
-import { db } from "../firebase";
+import { db, auth } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
 import { formatBRL, formatDateFull } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
@@ -154,6 +154,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
         parcelaAmount: entry.amount,
         parcelas: group.map((g) => ({ index: g.installmentIndex, date: g.date, status: g.status || "pago" })),
         sharedByName: entry.authorName || null,
+        ownerId: auth.currentUser?.uid || null,
         updatedAt: Date.now(),
       });
       const url = `${window.location.origin}/share/${entry.installmentGroupId}`;
