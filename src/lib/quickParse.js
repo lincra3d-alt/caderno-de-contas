@@ -98,7 +98,9 @@ function isoHoje(offset = 0) {
 }
 
 export function parseRapido(frase, { categories = [], cartoes = [], regras = {} } = {}) {
-  const original = (frase || "").trim();
+  // O reconhecimento de voz às vezes escreve "dez e trinta e cinco" como
+  // horário (10:35). Aqui isso vira valor com centavos (10,35).
+  const original = (frase || "").trim().replace(/\b(\d{1,4}):(\d{2})\b/g, "$1,$2");
   let texto = normalizar(original);
   const remover = [];
 
@@ -201,7 +203,12 @@ export function parseRapido(frase, { categories = [], cartoes = [], regras = {} 
   const ruido = /\b(no|na|com|de|do|da|em|pelo|pela|via|pix|debito|credito|cartao|dinheiro|reais|real|r\$|hoje|paguei|pago|vou pagar|a pagar|pendente|fixo|fixa|todo mes|mensal|parcelado|parcelada|vezes|recebi|recebido|ganhei|gastei|comprei)\b/g;
   let desc = texto;
   remover.forEach((r) => r && (desc = desc.replace(r, " ")));
-  desc = desc.replace(ruido, " ").replace(/\s+/g, " ").trim();
+  desc = desc
+    .replace(ruido, " ")
+    .replace(/\b(lancar|lanca|lance|lancamento|anotar|anota|anote|adicionar|adiciona|registrar|registra|colocar|coloca|coloque|botar|bota|novo|nova)\b/g, " ")
+    .replace(/[:;,.!?]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   // Volta a acentuação original quando a palavra existe na frase digitada.
   const palavrasOriginais = original.split(/\s+/);
   desc = desc

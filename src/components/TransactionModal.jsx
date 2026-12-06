@@ -1,8 +1,8 @@
 import React, { useState } from "react";
-import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash } from "lucide-react";
+import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash, Clock } from "lucide-react";
 import { db, auth } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
-import { formatBRL, formatDateFull } from "../lib/theme";
+import { formatBRL, formatDateFull, monthLabelLong } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
 
 const SCOPES = [
@@ -360,6 +360,38 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               {entry.type === "receita" ? "+" : "−"}{formatBRL(entry.amount)}
             </div>
 
+            {entry.type === "despesa" ? (
+              <div style={{ border: `1px solid ${isPaid ? "rgba(31,138,99,0.35)" : "rgba(192,71,46,0.35)"}`, background: isPaid ? "rgba(31,138,99,0.07)" : "rgba(192,71,46,0.06)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 8 }}>SITUAÇÃO</div>
+                <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
+                  <button type="button" onClick={() => !isPaid && onTogglePaid(entry.id, "pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
+                    <CheckCircle2 size={15} /> Pago
+                  </button>
+                  <button type="button" onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
+                    <Clock size={15} /> A pagar
+                  </button>
+                </div>
+                <div style={{ fontSize: 13, lineHeight: 1.5, color: "var(--ink)" }}>
+                  {(() => {
+                    const cartao = entry.cardId ? (cartoes || []).find((c) => c.id === entry.cardId) : null;
+                    const fatura = cartao && entry.faturaMes ? ` de ${monthLabelLong(entry.faturaMes).toLowerCase()}` : "";
+                    if (isPaid) {
+                      return cartao
+                        ? `Pago. Essa compra estava na fatura${fatura} do cartão ${cartao.nome} e a fatura já foi paga.`
+                        : "Pago. Esse dinheiro já saiu e entra nos gastos do mês.";
+                    }
+                    return cartao
+                      ? `Ainda não pago. Vai na fatura${fatura} do cartão ${cartao.nome} e fica no Comprometido até você pagar a fatura.`
+                      : `Ainda não pago. Fica no Comprometido, separado do seu livre para gastar, até você marcar como pago.`;
+                  })()}
+                </div>
+              </div>
+            ) : (
+              <div style={{ border: "1px solid rgba(31,138,99,0.35)", background: "rgba(31,138,99,0.07)", borderRadius: 12, padding: 14, marginBottom: 16, fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircle2 size={16} color="var(--income)" /> Entrada. Esse valor somou no seu dinheiro do mês.
+              </div>
+            )}
+
             {group && (
               <div style={{ border: "1px solid var(--line)", padding: 14, marginBottom: 16, background: "rgba(255,255,255,0.5)" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
@@ -469,7 +501,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               </div>
             )}
 
-            {entry.type === "despesa" && (
+            {false && (
               <button
                 onClick={() => onTogglePaid(entry.id, isPaid ? "pendente" : "pago")}
                 className="cdc-btn"

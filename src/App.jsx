@@ -581,7 +581,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setJaPago(false);
     setAlsoAddTo(new Set());
     setCategoriaManual(false);
-    setLancadoMsg(`"${dados.desc}" lançado com sucesso.`);
+    setLancadoMsg(explicarLancamento(dados));
   }
 
   // Grava as linhas revisadas do extrato. Conta corrente entra paga; fatura de
@@ -619,10 +619,35 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     }
   }
 
+  // Frase curta dizendo onde o lançamento entrou e o que ele muda.
+  function explicarLancamento(d) {
+    const valor = formatBRL(d.value);
+    const nome = `"${d.desc}"`;
+    if (d.type === "receita") return `${nome}: entrada de ${valor}, somada ao seu dinheiro do mês.`;
+    const cartao = d.cardId ? cartoes.find((c) => c.id === d.cardId) : null;
+    if (d.repeticao === "parcelada") {
+      const n = Math.max(2, Math.min(48, parseInt(d.numParcelas, 10) || 2));
+      const onde = cartao ? ` no cartão ${cartao.nome}` : "";
+      return `${nome}: ${n} parcelas de ${valor}${onde}. ${d.jaPago ? "A primeira já está paga e as outras" : "Todas"} ficam a pagar, uma em cada mês.`;
+    }
+    if (d.repeticao === "fixa") {
+      return `${nome}: conta fixa de ${valor} todo mês. ${d.jaPago ? "A deste mês já está paga." : "A deste mês ficou a pagar."}`;
+    }
+    if (cartao) {
+      const fatura = faturaMesDaCompra(d.date, cartao.diaFechamento);
+      return `${nome}: ${valor} na fatura de ${monthLabelLong(fatura).toLowerCase()} do cartão ${cartao.nome}. Fica a pagar até você pagar a fatura.`;
+    }
+    return d.jaPago
+      ? `${nome}: gasto de ${valor} já pago. Saiu do seu livre para gastar.`
+      : `${nome}: conta de ${valor} a pagar. Fica no Comprometido até você marcar como paga.`;
+  }
+
   async function salvarRapido(r) {
     if (!householdId) return false;
     if (r.repeticao === "unica" && !confirmarSeRepetido(r)) return false;
-    return salvarLancamento(r);
+    const ok = await salvarLancamento(r);
+    if (ok) setLancadoMsg(explicarLancamento(r));
+    return ok;
   }
 
   // Leva o que foi digitado no lançamento rápido para o formulário completo.
