@@ -183,7 +183,9 @@ export function formatDateFull(iso) {
 
 export function addMonths(iso, n) {
   const [y, m, d] = iso.split("-").map(Number);
-  const date = new Date(y, m - 1 + n, d);
+  // Dia 31 num mês de 30 dias fica no último dia do mês, sem pular para o seguinte.
+  const ultimo = new Date(y, m + n, 0).getDate();
+  const date = new Date(y, m - 1 + n, Math.min(d, ultimo));
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, "0");
   const dd = String(date.getDate()).padStart(2, "0");

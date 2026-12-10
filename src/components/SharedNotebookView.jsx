@@ -1,3 +1,4 @@
+import { mesDoLancamento, mesDeHoje } from "../lib/fatura";
 import React, { useState, useEffect, useMemo } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, CreditCard, Download, LogOut, CheckSquare, Square } from "lucide-react";
 import { db } from "../firebase";
@@ -44,7 +45,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [mode, setMode] = useState("ver"); // ver | simular | comparar
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => mesDeHoje());
   const [selected, setSelected] = useState(() => new Set());
   const [selectedCards, setSelectedCards] = useState(() => new Set());
   const [trazerGrupo, setTrazerGrupo] = useState(true);
@@ -94,8 +95,8 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
     return set;
   }, [myEntries, household.id]);
 
-  const doMes = useMemo(() => entries.filter((e) => monthKey(e.date) === month), [entries, month]);
-  const meusDoMes = useMemo(() => myEntries.filter((e) => monthKey(e.date) === month), [myEntries, month]);
+  const doMes = useMemo(() => entries.filter((e) => mesDoLancamento(e) === month), [entries, month]);
+  const meusDoMes = useMemo(() => myEntries.filter((e) => mesDoLancamento(e) === month), [myEntries, month]);
   const selecionadosDoMes = useMemo(() => doMes.filter((e) => selected.has(e.id)), [doMes, selected]);
 
   // Na simulação, sem nada marcado entra o mês inteiro do outro caderno.

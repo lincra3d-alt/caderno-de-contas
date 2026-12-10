@@ -1,3 +1,4 @@
+import { mesDoLancamento } from "../lib/fatura";
 import React, { useMemo, useState } from "react";
 import {
   LineChart,
@@ -44,7 +45,7 @@ export default function BalanceChart({ entries }) {
   const byMonth = useMemo(() => {
     const map = {};
     entries.forEach((e) => {
-      const key = e.date.slice(0, 7);
+      const key = mesDoLancamento(e);
       if (!map[key]) map[key] = { receitas: 0, despesas: 0 };
       if (e.type === "receita") map[key].receitas += e.amount;
       else map[key].despesas += e.amount;

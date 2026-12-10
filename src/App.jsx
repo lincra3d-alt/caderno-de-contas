@@ -4,9 +4,8 @@ import { db, watchAuthState, signInWithGoogle } from "./firebase";
 import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import BancosSection from "./components/BancosSection";
-import { faturaDoLancamento } from "./components/CardsSection";
-import { bancosEmUso, bancoDoLancamento, infoBanco } from "./lib/bancos";
-import { faturaMesDaCompra, faturaPrevista, somarMeses } from "./lib/fatura";
+import { bancosEmUso, bancoDoLancamento, bancoDoCartao, infoBanco } from "./lib/bancos";
+import { faturaMesDaCompra, faturaPrevista, somarMeses, mesDoLancamento, diferencaMeses, mesDeHoje } from "./lib/fatura";
 import CompareView from "./components/CompareView";
 import TransactionModal from "./components/TransactionModal";
 import PendingSummary from "./components/PendingSummary";
@@ -158,7 +157,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [saveError, setSaveError] = useState(false);
   const [viewMode, setViewMode] = useState("todos");
   const [selectedEntry, setSelectedEntry] = useState(null);
-  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [selectedMonth, setSelectedMonth] = useState(() => mesDeHoje());
   const [balanceScope, setBalanceScope] = useState("mes"); // mes | total
   const [hideBalance, setHideBalance] = useState(false);
   const [busca, setBusca] = useState("");
@@ -182,7 +181,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [amount, setAmount] = useState("");
   const [type, setType] = useState("despesa");
   const [category, setCategory] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => { const h = new Date(); return `${mesDeHoje()}-${String(h.getDate()).padStart(2, "0")}`; });
   const [repeticao, setRepeticao] = useState("unica"); // unica | parcelada | fixa
   const [numParcelas, setNumParcelas] = useState(2);
   // Parcela em que a compra está hoje, para registrar compras antigas.
@@ -270,10 +269,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     [visibleEntries]
   );
   const balanceOfSelectedMonth = useMemo(() => {
-    const monthKeyNow = new Date().toISOString().slice(0, 7);
+    const monthKeyNow = mesDeHoje();
     const target = selectedMonth || monthKeyNow;
     return visibleEntries
-      .filter((e) => monthKey(e.date) === target)
+      .filter((e) => mesDoLancamento(e) === target)
       .reduce((sum, e) => sum + (e.type === "receita" ? e.amount : -e.amount), 0);
   }, [visibleEntries, selectedMonth]);
   const displayedBalance = balanceScope === "mes" ? balanceOfSelectedMonth : balance;
@@ -287,8 +286,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   );
 
   const availableMonths = useMemo(() => {
-    const set = new Set(visibleEntries.map((e) => monthKey(e.date)));
-    const currentMonth = new Date().toISOString().slice(0, 7);
+    const set = new Set(visibleEntries.map((e) => mesDoLancamento(e)));
+    const currentMonth = mesDeHoje();
     set.add(currentMonth);
     return Array.from(set).sort();
   }, [visibleEntries]);
@@ -300,7 +299,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }, [availableMonths, selectedMonth]);
 
   const monthEntries = useMemo(
-    () => visibleEntries.filter((e) => monthKey(e.date) === selectedMonth),
+    () => visibleEntries.filter((e) => mesDoLancamento(e) === selectedMonth),
     [visibleEntries, selectedMonth]
   );
 
@@ -416,7 +415,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     if (repeticao !== "parcelada" || type !== "despesa" || !valorForm || !date) return null;
     // No cartão, cada parcela pesa no mês da fatura; fora dele, no mês da data.
     const mesInicial = cartaoDoForm ? faturaEscolhida || faturaPrevista(date, repeticao, cartaoDoForm) : date.slice(0, 7);
-    const mesDe = (e) => (e.cardId ? faturaDoLancamento(e) : monthKey(e.date));
+    const mesDe = mesDoLancamento;
     return Array.from({ length: Math.min(restantesForm, 6) }, (_, i) => {
       const mk = somarMeses(mesInicial, i);
       let entradasM = 0;
@@ -760,7 +759,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             addedBy: user.uid,
             authorName: user.displayName,
             authorPhoto: user.photoURL,
-            ...(ultima.cardId ? { cardId: ultima.cardId, faturaMes: addMonths(ultima.date, i + 1).slice(0, 7) } : {}),
+            ...(ultima.cardId ? { cardId: ultima.cardId, faturaMes: somarMeses(mesDoLancamento(ultima), i + 1) } : {}),
             desc: ultima.desc,
             amount: ultima.amount,
             date: addMonths(ultima.date, i + 1),
@@ -820,7 +819,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             addedBy: user.uid,
             authorName: user.displayName,
             authorPhoto: user.photoURL,
-            ...(entry.cardId ? { cardId: entry.cardId, faturaMes: addMonths(entry.date, i).slice(0, 7) } : {}),
+            ...(entry.cardId ? { cardId: entry.cardId, faturaMes: somarMeses(mesDoLancamento(entry), i) } : {}),
             desc: base,
             amount: entry.amount,
             date: addMonths(entry.date, i),
@@ -859,6 +858,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       if (escopo !== "este" && (alvo.installmentGroupId || alvo.recurringGroupId)) {
         const alvos = alvosDoEscopo(alvo, escopo);
         const total = alvo.installmentTotal;
+        // Distância entre o mês da data e o mês da fatura do lançamento editado.
+        // Os irmãos guardam a mesma distância, cada um a partir do seu mês.
+        const dataEditada = changes.date || alvo.date;
+        const faturaEditada = changes.faturaMes || (changes.date ? changes.date.slice(0, 7) : mesDoLancamento(alvo));
+        const distancia = diferencaMeses(dataEditada.slice(0, 7), faturaEditada);
         await Promise.all(
           alvos.map((e) => {
             const proprios = { ...changes };
@@ -874,7 +878,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             // Cada irmão fica na fatura do próprio mês, senão todas as
             // parcelas cairiam juntas numa fatura só.
             if (e.id !== id && proprios.cardId) {
-              proprios.faturaMes = (proprios.date || e.date).slice(0, 7);
+              proprios.faturaMes = somarMeses((proprios.date || e.date).slice(0, 7), distancia);
             }
             return updateDoc(doc(db, "households", householdId, "lancamentos", e.id), limparVazios(proprios));
           })
@@ -1157,7 +1161,19 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               </div>
             </div>
 
-            <WelcomeHeader user={user} entries={visibleEntries} currentMonth={selectedMonth} compact />
+            <WelcomeHeader
+              user={user}
+              entries={visibleEntries}
+              cartoes={cartoes}
+              currentMonth={selectedMonth}
+              compact
+              onOpenEntry={setSelectedEntry}
+              onOpenFatura={(cartao, mes) => {
+                localStorage.setItem("cdc-banco", bancoDoCartao(cartao) || "");
+                setSelectedMonth(mes);
+                trocarAba("cartoes");
+              }}
+            />
 
             <div className="cdc-grid-2">
               <div className="cdc-stack">
@@ -1666,7 +1682,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                           <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {formatDateShort(e.date)} · {e.category}
                             {e.cardId && cartoes.find((c) => c.id === e.cardId)
-                              ? ` · ${cartoes.find((c) => c.id === e.cardId).nome}`
+                              ? ` · ${cartoes.find((c) => c.id === e.cardId).nome}${mesDoLancamento(e) !== e.date.slice(0, 7) ? ` · fatura de ${monthLabel(mesDoLancamento(e))}` : ""}`
                               : bancoDoLancamento(e, debts)
                                 ? ` · ${infoBanco(bancoDoLancamento(e, debts)).nome}`
                                 : ""}

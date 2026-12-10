@@ -1,9 +1,41 @@
 import React, { useState, useMemo } from "react";
 import { infoBanco, sugerirBancos, chaveCustom } from "../lib/bancos";
 
-// Selo do banco: quadrado com a cor da marca e o nome curto.
+// Ícones oficiais guardados em public/logos. Banco fora da lista, ou ícone
+// que não carregar, mostra o quadrado com a cor da marca e o nome curto.
+const LOGOS = {
+  nubank: "nubank.jpg", neon: "neon.jpg",
+  itau: "itau.png", bradesco: "bradesco.png", santander: "santander.png", bb: "bb.png", caixa: "caixa.png",
+  inter: "inter.png", c6: "c6.png", picpay: "picpay.png", mercadopago: "mercadopago.png", shopee: "shopee.png",
+  pagbank: "pagbank.png", btg: "btg.png", xp: "xp.png", next: "next.png", sicoob: "sicoob.png", sicredi: "sicredi.png",
+  original: "original.png", will: "will.png", banrisul: "banrisul.png", safra: "safra.png", porto: "porto.png",
+};
+
 export default function BancoLogo({ banco, nome, size = 36 }) {
   const b = typeof banco === "string" || !banco ? infoBanco(banco, nome) : banco;
+  const [falhou, setFalhou] = useState(false);
+  const arquivo = !falhou && b.key ? LOGOS[b.key] : null;
+  if (arquivo) {
+    return (
+      <span
+        aria-hidden="true"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size * 0.26,
+          background: "#FFFFFF",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flex: "0 0 auto",
+          overflow: "hidden",
+          boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.08)",
+        }}
+      >
+        <img src={`/logos/${arquivo}`} alt="" width={size} height={size} onError={() => setFalhou(true)} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
+      </span>
+    );
+  }
   const marca = b.marca || b.nome.slice(0, 2);
   const fonte = size * (marca.length <= 2 ? 0.42 : marca.length <= 4 ? 0.3 : marca.length <= 6 ? 0.22 : 0.17);
   return (

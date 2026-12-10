@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
-import { Sun, Sunset, Moon, CalendarClock, AlertTriangle, CheckCircle2, ArrowUpRight, ArrowDownRight } from "lucide-react";
-import { formatBRL, monthKey } from "../lib/theme";
+import React, { useMemo, useState } from "react";
+import { Sun, Sunset, Moon, CalendarClock, AlertTriangle, CheckCircle2, ArrowUpRight, ArrowDownRight, ChevronRight, CreditCard, X } from "lucide-react";
+import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
+import { mesDoLancamento, vencimentoDoLancamento } from "../lib/fatura";
 
 function todayISO() {
   const now = new Date();
@@ -25,7 +26,8 @@ function greeting() {
   return ["Boa noite", Moon];
 }
 
-export default function WelcomeHeader({ user, entries, currentMonth, compact = false }) {
+export default function WelcomeHeader({ user, entries, cartoes = [], currentMonth, compact = false, onOpenEntry, onOpenFatura }) {
+  const [listaAberta, setListaAberta] = useState(false);
   const [saudacao, GreetIcon] = greeting();
   const firstName = (user.displayName || "").trim().split(" ")[0] || "por aqui";
   const today = todayISO();
@@ -35,27 +37,111 @@ export default function WelcomeHeader({ user, entries, currentMonth, compact = f
     let receita = 0;
     let despesa = 0;
     entries.forEach((e) => {
-      if (monthKey(e.date) !== month) return;
+      if (mesDoLancamento(e) !== month) return;
       if (e.type === "receita") receita += e.amount;
       else despesa += e.amount;
     });
     return { receitaMes: receita, despesaMes: despesa };
   }, [entries, currentMonth, today]);
 
+  // Cada conta a pagar vira um item com a data em que vence de verdade.
+  // Compras no cartão se juntam numa fatura só, que vence no dia da fatura.
   const { vencemHoje, atrasadas, proximas } = useMemo(() => {
     const pendentes = entries.filter((e) => e.type === "despesa" && (e.status || "pago") === "pendente");
+    const itens = [];
+    const faturas = {};
+    pendentes.forEach((e) => {
+      const cartao = e.cardId ? cartoes.find((c) => c.id === e.cardId) : null;
+      const venc = vencimentoDoLancamento(e, cartoes);
+      if (cartao) {
+        const mes = mesDoLancamento(e);
+        const chave = `${cartao.id}|${mes}`;
+        if (!faturas[chave]) {
+          faturas[chave] = { id: chave, tipo: "fatura", cartao, mes, venc, amount: 0, qtd: 0, desc: `Fatura ${cartao.nome} de ${monthLabel(mes)}` };
+          itens.push(faturas[chave]);
+        }
+        faturas[chave].amount += e.amount;
+        faturas[chave].qtd += 1;
+      } else {
+        itens.push({ id: e.id, tipo: "conta", entry: e, venc, amount: e.amount, desc: e.desc });
+      }
+    });
     const hoje = [];
     const atras = [];
     const prox = [];
-    pendentes.forEach((e) => {
-      const diff = daysBetween(today, e.date);
-      if (diff === 0) hoje.push(e);
-      else if (diff < 0) atras.push(e);
-      else if (diff <= 7) prox.push({ ...e, dias: diff });
+    itens.forEach((it) => {
+      const diff = daysBetween(today, it.venc);
+      it.dias = diff;
+      if (diff === 0) hoje.push(it);
+      else if (diff < 0) atras.push(it);
+      else if (diff <= 7) prox.push(it);
     });
+    atras.sort((a, b) => a.dias - b.dias);
     prox.sort((a, b) => a.dias - b.dias);
     return { vencemHoje: hoje, atrasadas: atras, proximas: prox };
-  }, [entries, today]);
+  }, [entries, cartoes, today]);
+
+  function abrirItem(it) {
+    setListaAberta(false);
+    if (it.tipo === "fatura") onOpenFatura?.(it.cartao, it.mes);
+    else onOpenEntry?.(it.entry);
+  }
+
+  const linhaItem = (it) => (
+    <button
+      key={it.id}
+      type="button"
+      onClick={() => abrirItem(it)}
+      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 10, background: "var(--surface)", cursor: "pointer", font: "inherit", color: "var(--ink)" }}
+    >
+      {it.tipo === "fatura" ? <CreditCard size={16} color="var(--ink-soft)" /> : <CalendarClock size={16} color="var(--ink-soft)" />}
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.desc}</span>
+        <span style={{ display: "block", fontSize: 12, color: it.dias < 0 ? "var(--expense)" : "var(--ink-soft)" }}>
+          {it.dias < 0
+            ? `venceu em ${formatDateShort(it.venc)}, há ${-it.dias} ${it.dias === -1 ? "dia" : "dias"}`
+            : it.dias === 0
+              ? "vence hoje"
+              : `vence em ${formatDateShort(it.venc)}, ${it.dias === 1 ? "amanhã" : `daqui a ${it.dias} dias`}`}
+          {it.tipo === "fatura" ? ` · ${it.qtd} ${it.qtd === 1 ? "compra" : "compras"}` : ""}
+        </span>
+      </span>
+      <strong className="mono" style={{ fontSize: 14, color: "var(--expense)" }}>{formatBRL(it.amount)}</strong>
+      <ChevronRight size={16} color="var(--ink-faint)" />
+    </button>
+  );
+
+  const grupoLista = (titulo, lista, cor) =>
+    lista.length > 0 && (
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: cor, marginBottom: 8, letterSpacing: "0.03em" }}>
+          {titulo} · {formatBRL(lista.reduce((s, it) => s + it.amount, 0))}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{lista.map(linhaItem)}</div>
+      </div>
+    );
+
+  const dialogo = listaAberta && (
+    <div className="cdc-overlay" onMouseDown={(e) => e.target === e.currentTarget && setListaAberta(false)}>
+      <div className="cdc-dialog" role="dialog" aria-modal="true" aria-label="Contas a vencer" style={{ maxWidth: 560 }}>
+        <div className="cdc-dialog-head">
+          <div>
+            <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em" }}>Contas vencidas e a vencer</div>
+            <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 2 }}>Clique numa conta para ver os detalhes ou marcar como paga</div>
+          </div>
+          <button className="cdc-icon-btn" onClick={() => setListaAberta(false)} aria-label="Fechar">
+            <X size={18} />
+          </button>
+        </div>
+        {grupoLista("JÁ VENCERAM", atrasadas, "var(--expense)")}
+        {grupoLista("VENCEM HOJE", vencemHoje, "var(--gold)")}
+        {grupoLista("PRÓXIMOS 7 DIAS", proximas, "var(--ink-soft)")}
+        {atrasadas.length + vencemHoje.length + proximas.length === 0 && (
+          <div style={{ fontSize: 14, color: "var(--income)" }}>Nada vencido nem para vencer nos próximos 7 dias.</div>
+        )}
+      </div>
+    </div>
+  );
 
   const totalHoje = vencemHoje.reduce((s, e) => s + e.amount, 0);
   const totalAtrasado = atrasadas.reduce((s, e) => s + e.amount, 0);
@@ -110,22 +196,35 @@ export default function WelcomeHeader({ user, entries, currentMonth, compact = f
   if (compact) {
     const alerta = atrasadas.length > 0;
     return (
-      <div
-        className="cdc-card"
-        style={{
-          padding: "16px 20px",
-          marginBottom: 20,
-          display: "flex",
-          gap: 14,
-          alignItems: "flex-start",
-          borderLeft: `4px solid ${alerta ? "var(--expense)" : semPendencia ? "var(--income)" : "var(--teal)"}`,
-        }}
-      >
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-faint)", marginBottom: 8 }}>Avisos</div>
-          {avisos}
+      <>
+        <div
+          className="cdc-card"
+          role={semPendencia ? undefined : "button"}
+          tabIndex={semPendencia ? undefined : 0}
+          onClick={semPendencia ? undefined : () => setListaAberta(true)}
+          onKeyDown={semPendencia ? undefined : (ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), setListaAberta(true))}
+          style={{
+            padding: "16px 20px",
+            marginBottom: 20,
+            display: "flex",
+            gap: 14,
+            alignItems: "center",
+            cursor: semPendencia ? "default" : "pointer",
+            borderLeft: `4px solid ${alerta ? "var(--expense)" : semPendencia ? "var(--income)" : "var(--teal)"}`,
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-faint)", marginBottom: 8 }}>Avisos</div>
+            {avisos}
+          </div>
+          {!semPendencia && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 12, fontWeight: 600, color: "var(--teal)", flex: "0 0 auto" }}>
+              Ver contas <ChevronRight size={15} />
+            </span>
+          )}
         </div>
-      </div>
+        {dialogo}
+      </>
     );
   }
 
@@ -162,7 +261,11 @@ export default function WelcomeHeader({ user, entries, currentMonth, compact = f
         </div>
       </div>
 
-      <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px dotted var(--line)", display: "flex", flexDirection: "column", gap: 8 }}>
+      {dialogo}
+      <div
+        onClick={semPendencia ? undefined : () => setListaAberta(true)}
+        style={{ marginTop: 16, paddingTop: 14, borderTop: "1px dotted var(--line)", display: "flex", flexDirection: "column", gap: 8, cursor: semPendencia ? "default" : "pointer" }}
+      >
         {semPendencia && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--income)" }}>
             <CheckCircle2 size={15} />

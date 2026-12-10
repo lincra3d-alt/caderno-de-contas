@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { AlertCircle } from "lucide-react";
 import { formatBRL, monthLabel } from "../lib/theme";
+import { mesDoLancamento, vencimentoDoLancamento, mesDeHoje } from "../lib/fatura";
 
 // Último dia do mês, para fechar a conta do período sem cortar nada.
 function fimDoMes(monthKey) {
@@ -14,8 +15,10 @@ export default function PendingSummary({ entries, debts, selectedMonth }) {
 
   // Despesa fixa funciona como uma regra: os meses seguintes ficam lançados,
   // mas só passam a contar como conta pendente quando o mês chega de verdade.
-  const hoje = new Date();
-  const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
+  const mesAtual = mesDeHoje();
+  // Data em que a conta pesa: compra no cartão vence junto com a fatura.
+  const cartoes = useMemo(() => debts.filter((d) => d.tipo === "cartao"), [debts]);
+  const dataEfetiva = (e) => vencimentoDoLancamento(e, cartoes);
 
   const pendingEntries = useMemo(
     () =>
@@ -23,7 +26,7 @@ export default function PendingSummary({ entries, debts, selectedMonth }) {
         (e) =>
           e.type === "despesa" &&
           (e.status || "pago") === "pendente" &&
-          !(e.recurringGroupId && (e.date || "").slice(0, 7) > mesAtual)
+          !(e.recurringGroupId && mesDoLancamento(e) > mesAtual)
       ),
     [entries, mesAtual]
   );
@@ -31,16 +34,16 @@ export default function PendingSummary({ entries, debts, selectedMonth }) {
   // Por padrão só conta até o fim do mês escolhido. Somar tudo que está lançado
   // para frente daria um número enorme e sem sentido quando existem despesas
   // fixas, que se repetem sem fim.
-  const limite = untilDate || fimDoMes(selectedMonth || new Date().toISOString().slice(0, 7));
+  const limite = untilDate || fimDoMes(selectedMonth || mesDeHoje());
 
   const totalNoPeriodo = useMemo(
-    () => pendingEntries.filter((e) => e.date <= limite).reduce((s, e) => s + e.amount, 0),
-    [pendingEntries, limite]
+    () => pendingEntries.filter((e) => dataEfetiva(e) <= limite).reduce((s, e) => s + e.amount, 0),
+    [pendingEntries, limite, cartoes]
   );
 
   const totalFuturo = useMemo(
-    () => pendingEntries.filter((e) => e.date > limite).reduce((s, e) => s + e.amount, 0),
-    [pendingEntries, limite]
+    () => pendingEntries.filter((e) => dataEfetiva(e) > limite).reduce((s, e) => s + e.amount, 0),
+    [pendingEntries, limite, cartoes]
   );
 
   // Cartões de crédito não entram aqui: eles têm a própria seção de fatura.
@@ -88,7 +91,7 @@ export default function PendingSummary({ entries, debts, selectedMonth }) {
           <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 2 }}>
             {untilDate
               ? `a pagar até ${untilDate.split("-").reverse().join("/")}`
-              : `a pagar até o fim de ${monthLabel(selectedMonth || new Date().toISOString().slice(0, 7))}`}
+              : `a pagar até o fim de ${monthLabel(selectedMonth || mesDeHoje())}`}
           </div>
           {totalFuturo > 0 && (
             <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 6, paddingTop: 6, borderTop: "1px dotted var(--line)" }}>
