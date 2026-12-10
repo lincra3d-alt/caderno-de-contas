@@ -133,12 +133,14 @@ export default function WelcomeHeader({ user, entries, cartoes = [], currentMont
             <X size={18} />
           </button>
         </div>
+        <div className="cdc-dialog-body" style={{ maxHeight: "70vh", overflowY: "auto" }}>
         {grupoLista("JÁ VENCERAM", atrasadas, "var(--expense)")}
         {grupoLista("VENCEM HOJE", vencemHoje, "var(--gold)")}
         {grupoLista("PRÓXIMOS 7 DIAS", proximas, "var(--ink-soft)")}
         {atrasadas.length + vencemHoje.length + proximas.length === 0 && (
           <div style={{ fontSize: 14, color: "var(--income)" }}>Nada vencido nem para vencer nos próximos 7 dias.</div>
         )}
+        </div>
       </div>
     </div>
   );
