@@ -4,6 +4,7 @@ import { db, watchAuthState, signInWithGoogle } from "./firebase";
 import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import BancosSection from "./components/BancosSection";
+import { faturaDoLancamento } from "./components/CardsSection";
 import { bancosEmUso, bancoDoLancamento, infoBanco } from "./lib/bancos";
 import { faturaMesDaCompra, faturaPrevista, somarMeses } from "./lib/fatura";
 import CompareView from "./components/CompareView";
@@ -407,24 +408,31 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // "Se eu parcelar isso hoje, como ficam os próximos meses?"
   const valorForm = parseValorBR(amount);
   const parcelasForm = Math.max(2, Math.min(48, parseInt(numParcelas, 10) || 2));
+  // Compra antiga: só as parcelas que faltam entram na conta.
+  const primeiraForm = Math.max(1, Math.min(parcelasForm, parseInt(parcelaAtual, 10) || 1));
+  const restantesForm = parcelasForm - primeiraForm + 1;
+  const cartaoDoForm = type === "despesa" && cardId ? cartoes.find((c) => c.id === cardId) : null;
   const projecao = useMemo(() => {
     if (repeticao !== "parcelada" || type !== "despesa" || !valorForm || !date) return null;
-    return Array.from({ length: Math.min(parcelasForm, 6) }, (_, i) => {
-      const mk = monthKey(addMonths(date, i));
+    // No cartão, cada parcela pesa no mês da fatura; fora dele, no mês da data.
+    const mesInicial = cartaoDoForm ? faturaEscolhida || faturaPrevista(date, repeticao, cartaoDoForm) : date.slice(0, 7);
+    const mesDe = (e) => (e.cardId ? faturaDoLancamento(e) : monthKey(e.date));
+    return Array.from({ length: Math.min(restantesForm, 6) }, (_, i) => {
+      const mk = somarMeses(mesInicial, i);
       let entradasM = 0;
       let despesasM = 0;
       let pendenteM = 0;
       visibleEntries.forEach((e) => {
-        if (monthKey(e.date) !== mk) return;
+        if (mesDe(e) !== mk) return;
         if (e.type === "receita") entradasM += e.amount;
         else {
           despesasM += e.amount;
           if ((e.status || "pago") === "pendente") pendenteM += e.amount;
         }
       });
-      return { mk, pendente: pendenteM, comParcela: pendenteM + valorForm, sobra: entradasM > 0 ? entradasM - despesasM - valorForm : null };
+      return { mk, parcela: primeiraForm + i, pendente: pendenteM, comParcela: pendenteM + valorForm, sobra: entradasM > 0 ? entradasM - despesasM - valorForm : null };
     });
-  }, [repeticao, type, valorForm, date, parcelasForm, visibleEntries]);
+  }, [repeticao, type, valorForm, date, parcelasForm, primeiraForm, restantesForm, cartaoDoForm, faturaEscolhida, visibleEntries]);
 
   const totalPendenteLista = useMemo(
     () =>
@@ -512,6 +520,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               Array.from({ length: parcelasCount - primeira + 1 }, (_, i) =>
                 addDoc(collection(db, "households", hid, "lancamentos"), {
                   ...base,
+                  status: i === 0 ? status : "pendente",
                   desc: `${texto.trim()} (${primeira + i}/${parcelasCount})`,
                   amount: value,
                   date: addMonths(data, i),
@@ -1367,6 +1376,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                       <span>
                         vezes de <strong className="mono">{amount ? formatBRL(parseFloat(amount.replace(",", ".")) || 0) : "R$ 0,00"}</strong>
                         {" "}· total <strong className="mono">{amount ? formatBRL((parseFloat(amount.replace(",", ".")) || 0) * (numParcelas || 0)) : "R$ 0,00"}</strong>
+                        {primeiraForm > 1 && (
+                          <>
+                            {" "}· faltam <strong className="mono">{formatBRL((parseFloat(amount.replace(",", ".")) || 0) * restantesForm)}</strong>
+                          </>
+                        )}
                       </span>
                     </div>
                   )}
@@ -1398,13 +1412,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                     <div style={{ marginTop: 14, border: "1px solid var(--line)", borderRadius: 12, overflow: "hidden" }}>
                       <div style={{ padding: "10px 14px", background: "var(--paper)", fontSize: 13, fontWeight: 600, display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                         <span>Como ficam os próximos meses com essa parcela</span>
-                        {parcelasForm > 6 && <span style={{ fontWeight: 400, color: "var(--ink-faint)" }}>mostrando 6 de {parcelasForm} meses</span>}
+                        {restantesForm > 6 && <span style={{ fontWeight: 400, color: "var(--ink-faint)" }}>mostrando 6 de {restantesForm} meses</span>}
                       </div>
                       <div style={{ overflowX: "auto" }}>
                         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                           <thead>
                             <tr style={{ color: "var(--ink-faint)", fontSize: 12, textAlign: "right" }}>
-                              <th style={{ textAlign: "left", padding: "8px 14px", fontWeight: 600 }}>Mês</th>
+                              <th style={{ textAlign: "left", padding: "8px 14px", fontWeight: 600 }}>{cartaoDoForm ? "Fatura" : "Mês"}</th>
                               <th style={{ padding: "8px 10px", fontWeight: 600 }}>Já a pagar</th>
                               <th style={{ padding: "8px 10px", fontWeight: 600 }}>Com a parcela</th>
                               <th style={{ padding: "8px 14px", fontWeight: 600 }}>Sobra</th>
@@ -1413,7 +1427,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                           <tbody>
                             {projecao.map((p) => (
                               <tr key={p.mk} style={{ borderTop: "1px solid var(--line)" }}>
-                                <td style={{ padding: "8px 14px", fontWeight: 600 }}>{monthLabel(p.mk)}</td>
+                                <td style={{ padding: "8px 14px", fontWeight: 600 }}>
+                                  {monthLabel(p.mk)}
+                                  <span style={{ fontWeight: 400, fontSize: 11, color: "var(--ink-faint)", marginLeft: 6 }}>{p.parcela}/{parcelasForm}</span>
+                                </td>
                                 <td className="mono" style={{ padding: "8px 10px", textAlign: "right", color: "var(--ink-soft)" }}>{formatBRL(p.pendente)}</td>
                                 <td className="mono" style={{ padding: "8px 10px", textAlign: "right", fontWeight: 600 }}>{formatBRL(p.comParcela)}</td>
                                 <td className="mono" style={{ padding: "8px 14px", textAlign: "right", fontWeight: 700, color: p.sobra === null ? "var(--ink-faint)" : p.sobra >= 0 ? "var(--income)" : "var(--expense)" }}>
@@ -1496,7 +1513,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                   {desc.trim() && amount ? (
                     <>
                       {type === "despesa" ? "Saída" : "Entrada"} de <strong className="mono" style={{ color: type === "despesa" ? "var(--expense)" : "var(--income)" }}>{formatBRL(parseFloat(amount.replace(",", ".")) || 0)}</strong>
-                      {repeticao === "parcelada" ? ` em ${numParcelas || 2} parcelas` : repeticao === "fixa" ? " todo mês" : ""}
+                      {repeticao === "parcelada"
+                        ? primeiraForm > 1
+                          ? ` nas parcelas ${primeiraForm} a ${parcelasForm} (${restantesForm} ${restantesForm === 1 ? "parcela" : "parcelas"})`
+                          : ` em ${numParcelas || 2} parcelas`
+                        : repeticao === "fixa" ? " todo mês" : ""}
                     </>
                   ) : (
                     "Descrição e valor são obrigatórios."
