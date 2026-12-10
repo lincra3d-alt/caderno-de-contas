@@ -12,9 +12,20 @@ function fimDoMes(monthKey) {
 export default function PendingSummary({ entries, debts, selectedMonth }) {
   const [untilDate, setUntilDate] = useState("");
 
+  // Despesa fixa funciona como uma regra: os meses seguintes ficam lançados,
+  // mas só passam a contar como conta pendente quando o mês chega de verdade.
+  const hoje = new Date();
+  const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}`;
+
   const pendingEntries = useMemo(
-    () => entries.filter((e) => e.type === "despesa" && (e.status || "pago") === "pendente"),
-    [entries]
+    () =>
+      entries.filter(
+        (e) =>
+          e.type === "despesa" &&
+          (e.status || "pago") === "pendente" &&
+          !(e.recurringGroupId && (e.date || "").slice(0, 7) > mesAtual)
+      ),
+    [entries, mesAtual]
   );
 
   // Por padrão só conta até o fim do mês escolhido. Somar tudo que está lançado

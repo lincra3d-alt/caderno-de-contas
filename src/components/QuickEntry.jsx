@@ -2,11 +2,14 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import { Mic, MicOff, Zap, SlidersHorizontal, CreditCard, CalendarDays, Tag, Repeat, CheckCircle2, Circle } from "lucide-react";
 import { parseRapido, criarReconhecimentoVoz } from "../lib/quickParse";
 import { formatBRL, formatDateShort } from "../lib/theme";
+import { PiggyBank } from "lucide-react";
+import BancoLogo from "./BancoLogo";
+import { infoBanco } from "../lib/bancos";
 
-const EXEMPLOS = ["almoço 45 no crédito nubank", "uber 23,50 ontem", "recebi salário 3200", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
+const EXEMPLOS = ["almoço 45 no crédito nubank", "mercado 80 no débito itaú", "recebi salário 3200 no itaú", "guardei 200 no cofrinho nubank", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
 
 // Lançamento em uma linha: a pessoa escreve ou fala e o app preenche o resto.
-export default function QuickEntry({ categories, cartoes, regras, onSave, onDetalhar, autoFocus = false }) {
+export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos = [], regras, onSave, onDetalhar, autoFocus = false }) {
   const [texto, setTexto] = useState("");
   const [ouvindo, setOuvindo] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -20,8 +23,10 @@ export default function QuickEntry({ categories, cartoes, regras, onSave, onDeta
     return () => clearInterval(t);
   }, []);
 
-  const r = useMemo(() => (texto.trim() ? parseRapido(texto, { categories, cartoes, regras }) : null), [texto, categories, cartoes, regras]);
+  const r = useMemo(() => (texto.trim() ? parseRapido(texto, { categories, cartoes, bancos, cofrinhos, regras }) : null), [texto, categories, cartoes, bancos, cofrinhos, regras]);
   const cartao = r?.cardId ? cartoes.find((c) => c.id === r.cardId) : null;
+  const cofrinho = r?.cofrinhoId ? cofrinhos.find((c) => c.id === r.cofrinhoId) : null;
+  const bancoConta = !cartao && r?.banco ? bancos.find((b) => b.key === r.banco) || infoBanco(r.banco) : null;
 
   function falar() {
     if (ouvindo) {
@@ -103,7 +108,7 @@ export default function QuickEntry({ categories, cartoes, regras, onSave, onDeta
         </button>
       </div>
 
-      {ouvindo && <div style={{ marginTop: 8, fontSize: 13, color: "var(--expense)", fontWeight: 600 }}>Ouvindo... fale o gasto, o valor e como pagou.</div>}
+      {ouvindo && <div style={{ marginTop: 8, fontSize: 13, color: "var(--expense)", fontWeight: 600 }}>Ouvindo... fale o gasto, o valor e o banco ou cartão.</div>}
 
       {r && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
@@ -118,6 +123,12 @@ export default function QuickEntry({ categories, cartoes, regras, onSave, onDeta
           {r.category && chip(Tag, r.category)}
           {chip(CalendarDays, formatDateShort(r.date))}
           {cartao && chip(CreditCard, cartao.nome)}
+          {cofrinho && chip(PiggyBank, `cofrinho ${cofrinho.nome}`, "var(--teal)")}
+          {bancoConta && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, padding: "3px 10px 3px 3px", borderRadius: 999, background: "var(--paper)", border: "1px solid var(--line)" }}>
+              <BancoLogo banco={bancoConta} size={20} /> {cofrinho ? bancoConta.nome : `conta ${bancoConta.nome}`}
+            </span>
+          )}
           {r.repeticao === "parcelada" && chip(Repeat, `${r.numParcelas}x de ${formatBRL(r.value || 0)}`)}
           {r.repeticao === "fixa" && chip(Repeat, "todo mês")}
           {r.type === "despesa" && chip(r.jaPago ? CheckCircle2 : Circle, r.jaPago ? "já pago" : "a pagar", r.jaPago ? "var(--income)" : "var(--expense)")}

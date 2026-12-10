@@ -4,6 +4,8 @@ import { db } from "../firebase";
 import { collection, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
+import BancoLogo, { BancoPicker } from "./BancoLogo";
+import { bancoDoCartao, infoBanco, detectarBanco } from "../lib/bancos";
 
 // A coleção no banco continua se chamando "dividas" para aproveitar as regras
 // que já estão publicadas e não perder nada que já foi cadastrado.
@@ -19,9 +21,11 @@ export function faturaDoLancamento(entry) {
   return entry.faturaMes || entry.date.slice(0, 7);
 }
 
-export default function CardsSection({ householdId, user, cards, entries, selectedMonth, onSelectEntry }) {
+export default function CardsSection({ householdId, user, cards, entries, selectedMonth, onSelectEntry, bancoFiltro = null, titulo = "Meus cartões", mostrarLegado = true }) {
   const [showForm, setShowForm] = useState(false);
   const [nome, setNome] = useState("");
+  const [bancoTexto, setBancoTexto] = useState("");
+  const [banco, setBanco] = useState(null); // { key, nome }
   const [limite, setLimite] = useState("");
   const [fechamento, setFechamento] = useState("");
   const [vencimento, setVencimento] = useState("");
@@ -36,6 +40,8 @@ export default function CardsSection({ householdId, user, cards, entries, select
       limite: card.limite ? String(card.limite).replace(".", ",") : "",
       fechamento: String(card.diaFechamento || ""),
       vencimento: String(card.diaVencimento || ""),
+      banco: bancoDoCartao(card),
+      bancoTexto: bancoDoCartao(card) ? infoBanco(bancoDoCartao(card)).nome : "",
     });
     setEditandoId(card.id);
   }
@@ -50,22 +56,30 @@ export default function CardsSection({ householdId, user, cards, entries, select
       limite: valor > 0 ? valor : 0,
       diaFechamento: Math.min(28, Math.max(1, parseInt(editForm.fechamento, 10) || 1)),
       diaVencimento: Math.min(28, Math.max(1, parseInt(editForm.vencimento, 10) || 10)),
+      banco: editForm.banco || null,
     });
     setBusy(false);
     setEditandoId(null);
   }
 
-  const cartoes = useMemo(() => cards.filter((c) => c.tipo === "cartao"), [cards]);
-  const legado = useMemo(() => cards.filter((c) => c.tipo !== "cartao"), [cards]);
+  const cartoes = useMemo(
+    () => cards.filter((c) => c.tipo === "cartao" && (!bancoFiltro || bancoDoCartao(c) === bancoFiltro)),
+    [cards, bancoFiltro]
+  );
+  const legado = useMemo(() => (mostrarLegado ? cards.filter((c) => !c.tipo) : []), [cards, mostrarLegado]);
 
   async function handleCreate(e) {
     e.preventDefault();
     const valor = parseFloat(String(limite).replace(",", "."));
-    if (!nome.trim()) return;
+    // Sem nome escrito, o cartão leva o nome do banco escolhido.
+    const nomeFinal = nome.trim() || (banco ? banco.nome : bancoTexto.trim());
+    if (!nomeFinal) return;
+    const bancoKey = bancoFiltro || (banco ? banco.key : detectarBanco(nomeFinal)?.key) || null;
     setBusy(true);
     await addDoc(collection(db, "households", householdId, "dividas"), {
       tipo: "cartao",
-      nome: nome.trim(),
+      nome: nomeFinal,
+      banco: bancoKey,
       limite: valor > 0 ? valor : 0,
       diaFechamento: Math.min(28, Math.max(1, parseInt(fechamento, 10) || 1)),
       diaVencimento: Math.min(28, Math.max(1, parseInt(vencimento, 10) || 10)),
@@ -74,6 +88,8 @@ export default function CardsSection({ householdId, user, cards, entries, select
       authorName: user.displayName,
     });
     setNome("");
+    setBancoTexto("");
+    setBanco(null);
     setLimite("");
     setFechamento("");
     setVencimento("");
@@ -114,7 +130,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
     <div style={{ marginBottom: 34 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
         <div>
-          <h2 className="cdc-section-title">Meus cartões</h2>
+          <h2 className="cdc-section-title">{titulo}</h2>
           <div className="cdc-section-sub">Clique num cartão para ver a fatura do mês</div>
         </div>
         <button
@@ -128,10 +144,28 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
       {showForm && (
         <form onSubmit={handleCreate} style={{ border: "1px dashed var(--line)", padding: 14, marginBottom: 14, background: "rgba(255,255,255,0.5)" }}>
+          {!bancoFiltro && (
+            <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
+              {banco && <BancoLogo banco={banco.key} nome={banco.nome} size={34} />}
+              <BancoPicker
+                value={bancoTexto}
+                autoFocus
+                onChange={(v) => {
+                  setBancoTexto(v);
+                  setBanco(null);
+                }}
+                onPick={(b) => {
+                  setBanco(b);
+                  setBancoTexto(b.nome);
+                  if (!nome.trim()) setNome(b.nome);
+                }}
+              />
+            </div>
+          )}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <input
               type="text"
-              placeholder="Nome do cartão (ex: Nubank)"
+              placeholder={banco ? `Nome do cartão (ex: ${banco.nome} Platinum)` : "Nome do cartão (ex: Nubank)"}
               value={nome}
               onChange={(e) => setNome(e.target.value)}
               style={{ flex: "2 1 180px", padding: "8px 10px", border: "1px solid var(--line)", background: "var(--paper)", fontSize: 13 }}
@@ -201,14 +235,20 @@ export default function CardsSection({ householdId, user, cards, entries, select
         const usoPct = card.limite > 0 ? Math.min((emAberto / card.limite) * 100, 100) : 0;
         const isOpen = openId === card.id;
         const faturaPaga = compras.length > 0 && compras.every((c) => (c.status || "pago") === "pago");
+        const bancoKey = bancoDoCartao(card);
+        const corBanco = bancoKey ? infoBanco(bancoKey).cor : null;
 
         return (
-          <div key={card.id} className="cdc-card" style={{ padding: "14px 16px", marginBottom: 10 }}>
+          <div key={card.id} className="cdc-card" style={{ padding: "14px 16px", marginBottom: 10, borderLeft: corBanco ? `4px solid ${corBanco}` : undefined }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, cursor: "pointer" }} onClick={() => setOpenId(isOpen ? null : card.id)}>
               <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
-                <span style={{ width: 36, height: 36, borderRadius: 8, background: "rgba(60,110,159,0.14)", color: "#3C6E9F", display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}>
-                  <CreditCard size={18} />
-                </span>
+                {bancoKey ? (
+                  <BancoLogo banco={bancoKey} size={36} />
+                ) : (
+                  <span style={{ width: 36, height: 36, borderRadius: 8, background: "rgba(60,110,159,0.14)", color: "#3C6E9F", display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto" }}>
+                    <CreditCard size={18} />
+                  </span>
+                )}
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{card.nome}</div>
                   <div style={{ fontSize: 11, color: "var(--ink-soft)" }}>
@@ -307,6 +347,14 @@ export default function CardsSection({ householdId, user, cards, entries, select
                   <form onSubmit={(e) => salvarEdicao(e, card)} style={{ marginTop: 12, paddingTop: 12, borderTop: "1px dotted var(--line)" }}>
                     <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", color: "var(--ink-soft)", marginBottom: 10 }}>
                       EDITANDO O CARTÃO
+                    </div>
+                    <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
+                      {editForm.banco && <BancoLogo banco={editForm.banco} size={34} />}
+                      <BancoPicker
+                        value={editForm.bancoTexto}
+                        onChange={(v) => setEditForm({ ...editForm, bancoTexto: v, banco: v.trim() ? editForm.banco : null })}
+                        onPick={(b) => setEditForm({ ...editForm, banco: b.key, bancoTexto: b.nome })}
+                      />
                     </div>
                     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                       <input

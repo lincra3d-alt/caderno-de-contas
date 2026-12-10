@@ -2,6 +2,8 @@
 // "netflix 55,90 fixo", "geladeira 3x 400 no cartão") e devolve os campos de
 // um lançamento. Tudo roda no aparelho, sem serviço externo.
 
+import { bancoDoCartao } from "./bancos";
+
 export function normalizar(texto) {
   return (texto || "")
     .toLowerCase()
@@ -41,10 +43,10 @@ const PALAVRAS = [
   ["lazer", ["cinema", "bar", "festa", "show", "netflix", "spotify", "disney", "prime", "hbo", "jogo", "viagem", "passeio", "ingresso", "cerveja"]],
   ["saude", ["farmacia", "remedio", "medico", "consulta", "dentista", "exame", "hospital", "plano de saude", "academia", "psicologo", "terapia"]],
   ["salario", ["salario", "pagamento", "freela", "freelance", "pro labore", "prolabore", "comissao", "bonus", "decimo"]],
-  ["reserva", ["reserva", "poupanca", "investimento", "investi", "guardei", "aplicacao", "cdb", "tesouro"]],
+  ["reserva", ["reserva", "poupanca", "investimento", "investi", "guardei", "aplicacao", "cdb", "tesouro", "cofrinho", "caixinha", "cofre"]],
 ];
 
-const RECEITA = /\b(recebi|recebido|receita|entrada|ganhei|salario|freela|freelance|reembolso|pix recebido|vendi|venda|comissao|bonus|pro labore|prolabore)\b/;
+const RECEITA = /\b(recebi|recebido|receita|entrada|ganhei|salario|freela|freelance|reembolso|pix recebido|vendi|venda|comissao|bonus|pro labore|prolabore|resgatei|resgate|resgatar)\b/;
 
 function escolherCategoria(texto, categories, regras, desc) {
   const porRegra = categoriaPorRegra(desc || texto, regras);
@@ -97,7 +99,7 @@ function isoHoje(offset = 0) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export function parseRapido(frase, { categories = [], cartoes = [], regras = {} } = {}) {
+export function parseRapido(frase, { categories = [], cartoes = [], bancos = [], cofrinhos = [], regras = {} } = {}) {
   // O reconhecimento de voz às vezes escreve "dez e trinta e cinco" como
   // horário (10:35). Aqui isso vira valor com centavos (10,35).
   const original = (frase || "").trim().replace(/\b(\d{1,4}):(\d{2})\b/g, "$1,$2");
@@ -159,16 +161,22 @@ export function parseRapido(frase, { categories = [], cartoes = [], regras = {} 
   // Tipo
   const type = RECEITA.test(texto) ? "receita" : "despesa";
 
+  const palavras = texto.split(" ");
+  const candidatos = [];
+  palavras.forEach((w, i) => {
+    candidatos.push([w, w]);
+    if (i < palavras.length - 1) candidatos.push([`${w} ${palavras[i + 1]}`, `${w}${palavras[i + 1]}`]);
+  });
+  const naConta = /\b(debito|pix|conta|transferencia|ted|boleto)\b/.test(texto);
+  const noCredito = /\b(credito|cartao)\b/.test(texto);
+  const cofrinhoDito = /\b(cofrinho|cofrinhos|caixinha|caixinhas|cofre)\b/.test(texto);
+
   // Cartão: pelo nome (aceita pequenas diferenças, como "nubank" e "nu banck");
   // ou "crédito/cartão" quando só existe um cartão.
   let cardId = "";
-  if (type === "despesa") {
-    const palavras = texto.split(" ");
-    const candidatos = [];
-    palavras.forEach((w, i) => {
-      candidatos.push([w, w]);
-      if (i < palavras.length - 1) candidatos.push([`${w} ${palavras[i + 1]}`, `${w}${palavras[i + 1]}`]);
-    });
+  let banco = "";
+  let cofrinhoId = "";
+  if (type === "despesa" && !cofrinhoDito) {
     let melhor = null;
     cartoes.forEach((c) => {
       const alvo = normalizar(c.nome).replace(/[^a-z0-9]/g, "");
@@ -184,26 +192,74 @@ export function parseRapido(frase, { categories = [], cartoes = [], regras = {} 
       });
     });
     if (melhor) {
-      cardId = melhor.id;
       remover.push(melhor.token);
       // O nome do cartão não deve influenciar categoria nem situação.
       texto = ` ${texto} `.replace(` ${melhor.token} `, " ").trim();
-    } else if (/(credito|cartao)/.test(texto) && cartoes.length === 1) {
-      cardId = cartoes[0].id;
+      const card = cartoes.find((c) => c.id === melhor.id);
+      // "no débito nubank": o nome bate com o cartão, mas o gasto foi na conta.
+      if (naConta && !noCredito && bancoDoCartao(card)) banco = bancoDoCartao(card);
+      else cardId = melhor.id;
+    }
+  }
+
+  // Banco: só os bancos que a pessoa usa, para não confundir "inter" ou
+  // "original" de uma descrição qualquer com um banco.
+  if (!cardId && !banco && bancos.length) {
+    let achou = null;
+    bancos.forEach((b) => {
+      const nomes = [normalizar(b.nome), ...(b.aliases || [])];
+      candidatos.forEach(([token, junto]) => {
+        nomes.forEach((n) => {
+          const alvo = n.replace(/[^a-z0-9]/g, "");
+          const limpo = junto.replace(/[^a-z0-9]/g, "");
+          if (alvo.length < 2 || limpo.length < 2) return;
+          const tol = alvo.length >= 6 ? 1 : 0;
+          const d = distancia(limpo, alvo);
+          if (d <= tol && (!achou || d < achou.d || (d === achou.d && token.length > achou.token.length))) achou = { key: b.key, token, d };
+        });
+      });
+    });
+    if (achou) {
+      remover.push(achou.token);
+      texto = ` ${texto} `.replace(` ${achou.token} `, " ").trim();
+      const cardsDoBanco = cartoes.filter((c) => bancoDoCartao(c) === achou.key);
+      if (type === "despesa" && !cofrinhoDito && noCredito && cardsDoBanco.length) cardId = cardsDoBanco[0].id;
+      else banco = achou.key;
+    }
+  }
+
+  if (!cardId && !banco && type === "despesa" && noCredito && !naConta && cartoes.length === 1) {
+    cardId = cartoes[0].id;
+  }
+
+  // Cofrinho: "guardei 200 no cofrinho nubank", "resgatei 100 da caixinha".
+  if (cofrinhoDito && cofrinhos.length) {
+    const doBanco = banco ? cofrinhos.filter((c) => c.banco === banco) : cofrinhos;
+    const nomeLimpo = (c) => normalizar(c.nome).replace(/\b(cofrinho|caixinha)\b/g, "").trim();
+    const pelaPalavra = doBanco.find((c) => nomeLimpo(c).length > 2 && ` ${texto} `.includes(` ${nomeLimpo(c)} `));
+    const escolhido = pelaPalavra || (doBanco.length === 1 ? doBanco[0] : null);
+    if (escolhido) {
+      cofrinhoId = escolhido.id;
+      banco = escolhido.banco || banco;
+      cardId = "";
+      if (pelaPalavra) remover.push(nomeLimpo(pelaPalavra));
     }
   }
 
   // Situação: no cartão vai para a fatura (a pagar). Fora dele, um gasto
   // anotado na hora normalmente já foi pago.
   let jaPago = !cardId && !numParcelas && !fixa;
+  if (cofrinhoId) jaPago = true;
   if (/\b(vou pagar|a pagar|pendente|boleto|vence|vencimento|devo)\b/.test(texto)) jaPago = false;
   if (/\b(paguei|pago|quitei)\b/.test(texto)) jaPago = true;
 
   // Descrição: a frase sem valor, data, cartão e palavras de ligação.
-  const ruido = /\b(no|na|com|de|do|da|em|pelo|pela|via|pix|debito|credito|cartao|dinheiro|reais|real|r\$|hoje|paguei|pago|vou pagar|a pagar|pendente|fixo|fixa|todo mes|mensal|parcelado|parcelada|vezes|recebi|recebido|ganhei|gastei|comprei)\b/g;
+  const ruido = /\b(no|na|com|de|do|da|em|pelo|pela|via|pix|debito|credito|cartao|dinheiro|reais|real|r\$|hoje|paguei|pago|vou pagar|a pagar|pendente|fixo|fixa|todo mes|mensal|parcelado|parcelada|vezes|recebi|recebido|ganhei|gastei|comprei|guardei|cofrinho|caixinha|cofre|resgatei|resgate|transferencia)\b/g;
   let desc = texto;
   remover.forEach((r) => r && (desc = desc.replace(r, " ")));
   desc = desc
+    // "na conta" diz onde pagou; "conta de luz" é a própria descrição.
+    .replace(/\b(na|da|pela|para a|pra) conta\b/g, " ")
     .replace(ruido, " ")
     .replace(/\b(lancar|lanca|lance|lancamento|anotar|anota|anote|adicionar|adiciona|registrar|registra|colocar|coloca|coloque|botar|bota|novo|nova)\b/g, " ")
     .replace(/[:;,.!?]+/g, " ")
@@ -215,10 +271,16 @@ export function parseRapido(frase, { categories = [], cartoes = [], regras = {} 
     .split(" ")
     .map((p) => palavrasOriginais.find((o) => normalizar(o) === p) || p)
     .join(" ");
+  if (!desc && cofrinhoId) {
+    const cof = cofrinhos.find((c) => c.id === cofrinhoId);
+    desc = type === "receita" ? `Resgate do cofrinho ${cof.nome}` : `Guardado no cofrinho ${cof.nome}`;
+  }
   if (!desc && type === "receita") desc = "Entrada";
   desc = desc.charAt(0).toUpperCase() + desc.slice(1);
 
-  const category = escolherCategoria(texto, categories, regras, desc) || (categories.includes("Outros") ? "Outros" : categories[0] || "");
+  // O valor sai da frase antes: "internet 99" não pode virar transporte por causa do app 99.
+  const textoSemValor = valorToken ? ` ${texto} `.replace(normalizar(valorToken), " ").trim() : texto;
+  const category = escolherCategoria(textoSemValor, categories, regras, desc) || (categories.includes("Outros") ? "Outros" : categories[0] || "");
 
   return {
     desc,
@@ -226,6 +288,8 @@ export function parseRapido(frase, { categories = [], cartoes = [], regras = {} 
     type,
     category,
     cardId,
+    banco,
+    cofrinhoId,
     date,
     repeticao: numParcelas ? "parcelada" : fixa ? "fixa" : "unica",
     numParcelas: numParcelas || 2,

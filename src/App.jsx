@@ -3,7 +3,8 @@ import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repe
 import { db, watchAuthState, signInWithGoogle } from "./firebase";
 import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
-import CardsSection from "./components/CardsSection";
+import BancosSection from "./components/BancosSection";
+import { bancosEmUso, bancoDoLancamento, infoBanco } from "./lib/bancos";
 import CompareView from "./components/CompareView";
 import TransactionModal from "./components/TransactionModal";
 import PendingSummary from "./components/PendingSummary";
@@ -36,7 +37,7 @@ import {
 const ABAS = [
   { key: "caderno", label: "Visão geral", short: "Início", Icon: LayoutDashboard, sub: "Resumo do mês, avisos e gráficos" },
   { key: "lancar", label: "Novo lançamento", short: "Lançar", Icon: PlusCircle, sub: "Registre uma despesa ou uma entrada" },
-  { key: "cartoes", label: "Cartões", short: "Cartões", Icon: CreditCard, sub: "Faturas e limites dos seus cartões" },
+  { key: "cartoes", label: "Contas e cartões", short: "Contas", Icon: CreditCard, sub: "Seus bancos com cartões, empréstimos e cofrinhos" },
   { key: "extrato", label: "Despesas", short: "Despesas", Icon: ListChecks, sub: "Tudo que entrou e saiu no mês" },
 ];
 
@@ -197,9 +198,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [newCategoryName, setNewCategoryName] = useState("");
   const [alsoAddTo, setAlsoAddTo] = useState(() => new Set());
   const [cardId, setCardId] = useState("");
+  // Banco da conta (débito ou Pix) quando o gasto não foi no cartão.
+  const [contaBanco, setContaBanco] = useState("");
 
   const profiles = useMemberProfiles(members);
   const cartoes = useMemo(() => debts.filter((d) => d.tipo === "cartao"), [debts]);
+  const bancos = useMemo(() => bancosEmUso(debts, entries), [debts, entries]);
+  const cofrinhos = useMemo(() => debts.filter((d) => d.tipo === "cofrinho"), [debts]);
   const activeHousehold = households.find((h) => h.id === householdId);
   const otherHouseholds = households.filter((h) => h.id !== householdId);
 
@@ -210,6 +215,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   useEffect(() => {
     setAlsoAddTo(new Set());
     setCardId("");
+    setContaBanco("");
     setBusca("");
   }, [householdId]);
 
@@ -470,7 +476,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function salvarLancamento(d) {
-    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", targets = [householdId] } = d;
+    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", targets = [householdId] } = d;
     const status = tipo === "despesa" ? (pago ? "pago" : "pendente") : "pago";
 
     const base = {
@@ -481,6 +487,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       authorName: user.displayName,
       authorPhoto: user.photoURL,
       ...(cartaoId && tipo === "despesa" ? { cardId: cartaoId } : {}),
+      // Cofrinho e conta só valem no caderno atual, onde eles existem.
+      ...(!cartaoId && bancoConta && targets.length === 1 ? { banco: bancoConta } : {}),
+      ...(cofrinhoId && targets.length === 1 ? { cofrinhoId } : {}),
     };
 
     const parcelasCount = Math.max(2, Math.min(48, parseInt(nParc, 10) || 2));
@@ -568,7 +577,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       repeticao,
       numParcelas,
       jaPago,
-      cardId,
+      cardId: type === "despesa" ? cardId : "",
+      banco: contaBanco,
       targets: [householdId, ...Array.from(alsoAddTo)],
     };
     if (repeticao === "unica" && !confirmarSeRepetido(dados)) return;
@@ -623,8 +633,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   function explicarLancamento(d) {
     const valor = formatBRL(d.value);
     const nome = `"${d.desc}"`;
-    if (d.type === "receita") return `${nome}: entrada de ${valor}, somada ao seu dinheiro do mês.`;
     const cartao = d.cardId ? cartoes.find((c) => c.id === d.cardId) : null;
+    const cofrinho = d.cofrinhoId ? cofrinhos.find((c) => c.id === d.cofrinhoId) : null;
+    const contaNome = !cartao && d.banco ? infoBanco(d.banco).nome : null;
+    if (d.type === "receita" && cofrinho) return `${nome}: ${valor} resgatados do cofrinho ${cofrinho.nome}.`;
+    if (cofrinho) return `${nome}: ${valor} guardados no cofrinho ${cofrinho.nome}${contaNome ? ` do ${contaNome}` : ""}.`;
+    if (d.type === "receita" && contaNome) return `${nome}: entrada de ${valor} na conta ${contaNome}.`;
+    if (d.type === "receita") return `${nome}: entrada de ${valor}, somada ao seu dinheiro do mês.`;
     if (d.repeticao === "parcelada") {
       const n = Math.max(2, Math.min(48, parseInt(d.numParcelas, 10) || 2));
       const onde = cartao ? ` no cartão ${cartao.nome}` : "";
@@ -636,6 +651,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     if (cartao) {
       const fatura = faturaMesDaCompra(d.date, cartao.diaFechamento);
       return `${nome}: ${valor} na fatura de ${monthLabelLong(fatura).toLowerCase()} do cartão ${cartao.nome}. Fica a pagar até você pagar a fatura.`;
+    }
+    if (contaNome && d.repeticao === "unica") {
+      return d.jaPago
+        ? `${nome}: ${valor} pagos pela conta ${contaNome}. Saiu do seu livre para gastar.`
+        : `${nome}: conta de ${valor} a pagar pela conta ${contaNome}.`;
     }
     return d.jaPago
       ? `${nome}: gasto de ${valor} já pago. Saiu do seu livre para gastar.`
@@ -662,6 +682,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setNumParcelas(r.numParcelas);
     setJaPago(r.jaPago);
     setCardId(r.cardId || "");
+    setContaBanco(r.banco || "");
     trocarAba("lancar");
   }
 
@@ -1036,7 +1057,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           <>
             {aba === "caderno" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} />
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} />
 
             <div className="cdc-kpis">
               <div className="cdc-card cdc-kpi" style={{ background: "var(--ink)", borderColor: "var(--ink)", color: "var(--cream)" }}>
@@ -1130,7 +1151,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
             {aba === "lancar" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} autoFocus />
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} autoFocus />
             <button onClick={() => setImportAberto(true)} className="cdc-card" style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "14px 18px", marginBottom: 20, cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" }}>
               <span className="cdc-kpi-icon" style={{ background: "var(--teal-soft)", color: "var(--teal)" }}><Upload size={17} /></span>
               <span style={{ flex: 1 }}>
@@ -1229,12 +1250,35 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                   )}
                 </div>
 
-                {type === "despesa" && cartoes.length > 0 && (
+                {(cartoes.length > 0 || bancos.length > 0) && (
                   <div>
-                    <label className="cdc-label" htmlFor="f-forma">Forma de pagamento</label>
-                    <select id="f-forma" className="cdc-input" value={cardId} onChange={(ev) => setCardId(ev.target.value)}>
-                      <option value="">Dinheiro, Pix ou débito</option>
-                      {cartoes.map((c) => (<option key={c.id} value={c.id}>Cartão {c.nome}</option>))}
+                    <label className="cdc-label" htmlFor="f-forma">{type === "despesa" ? "Forma de pagamento" : "Entrou em qual conta"}</label>
+                    <select
+                      id="f-forma"
+                      className="cdc-input"
+                      value={type === "despesa" && cardId ? cardId : contaBanco ? `banco:${contaBanco}` : ""}
+                      onChange={(ev) => {
+                        const v = ev.target.value;
+                        if (v.startsWith("banco:")) {
+                          setContaBanco(v.slice(6));
+                          setCardId("");
+                        } else {
+                          setCardId(v);
+                          setContaBanco("");
+                        }
+                      }}
+                    >
+                      <option value="">{type === "despesa" ? "Dinheiro ou sem banco" : "Sem banco"}</option>
+                      {bancos.length > 0 && (
+                        <optgroup label={type === "despesa" ? "Débito ou Pix na conta" : "Conta"}>
+                          {bancos.map((b) => (<option key={b.key} value={`banco:${b.key}`}>Conta {b.nome}</option>))}
+                        </optgroup>
+                      )}
+                      {type === "despesa" && cartoes.length > 0 && (
+                        <optgroup label="Cartão de crédito">
+                          {cartoes.map((c) => (<option key={c.id} value={c.id}>Cartão {c.nome}</option>))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
                 )}
@@ -1403,13 +1447,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             )}
 
             {aba === "cartoes" && (
-            <CardsSection
+            <BancosSection
               householdId={householdId}
               user={user}
-              cards={debts}
+              debts={debts}
               entries={entries}
               selectedMonth={selectedMonth}
               onSelectEntry={setSelectedEntry}
+              categories={categories}
+              addCategory={addCategory}
             />
             )}
 
@@ -1536,7 +1582,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                             {formatDateShort(e.date)} · {e.category}
                             {e.cardId && cartoes.find((c) => c.id === e.cardId)
                               ? ` · ${cartoes.find((c) => c.id === e.cardId).nome}`
-                              : ""}
+                              : bancoDoLancamento(e, debts)
+                                ? ` · ${infoBanco(bancoDoLancamento(e, debts)).nome}`
+                                : ""}
                             {members.length > 1 && e.authorName ? ` · ${e.authorName}` : ""}
                           </div>
                         </div>

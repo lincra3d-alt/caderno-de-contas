@@ -21,6 +21,11 @@ const FAQ = [
     chaves: ["fix", "todo mes", "mensal", "recorr", "repet", "assinatura", "aluguel", "conta de luz"],
   },
   {
+    p: "Como separar os gastos por banco (Nubank, Itaú...)?",
+    r: "Na aba Contas, use Adicionar banco e comece a escrever o nome: \"nu\" já mostra o Nubank. Dentro do banco você cadastra cartões, empréstimos e cofrinhos. No lançamento rápido, diga o banco na frase: \"mercado 80 no débito itaú\" vai para a conta, \"almoço 45 no crédito nubank\" vai para o cartão e \"guardei 200 no cofrinho nubank\" vai para o cofrinho. A Visão geral continua somando tudo junto.",
+    chaves: ["banco", "conta", "nubank", "itau", "cofrinho", "caixinha", "emprest", "open finance", "debito", "pix"],
+  },
+  {
     p: "Como cadastrar meu cartão de crédito?",
     r: "Vá em Cartões e clique para adicionar. Informe o nome, o limite, o dia de fechamento e o dia de vencimento. Com isso, cada compra cai na fatura do mês certo: o que for comprado depois do fechamento vai para a fatura seguinte.",
     chaves: ["cartao", "credito", "fatura", "limite", "fechamento", "vencimento", "nubank", "cadastrar cart"],
