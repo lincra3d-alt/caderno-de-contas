@@ -13,6 +13,7 @@ export const BANCOS = [
   { key: "c6", nome: "C6 Bank", cor: "#1F1F1F", texto: "#FFFFFF", marca: "C6", aliases: ["c6", "c6 bank", "c seis"] },
   { key: "picpay", nome: "PicPay", cor: "#11C76F", texto: "#FFFFFF", marca: "PicPay", aliases: ["picpay", "pic pay"] },
   { key: "mercadopago", nome: "Mercado Pago", cor: "#00B1EA", texto: "#FFFFFF", marca: "MP", aliases: ["mercado pago", "mercadopago", "mercado livre"] },
+  { key: "shopee", nome: "Shopee", cor: "#EE4D2D", texto: "#FFFFFF", marca: "Shopee", aliases: ["shopee", "shoppe", "shopee pay", "shopeepay", "spaylater", "shopi"] },
   { key: "pagbank", nome: "PagBank", cor: "#00A868", texto: "#FFFFFF", marca: "Pag", aliases: ["pagbank", "pagseguro", "pag bank"] },
   { key: "btg", nome: "BTG Pactual", cor: "#0D2240", texto: "#FFFFFF", marca: "BTG", aliases: ["btg", "btg pactual"] },
   { key: "xp", nome: "XP", cor: "#000000", texto: "#FFFFFF", marca: "XP", aliases: ["xp", "xp investimentos"] },
