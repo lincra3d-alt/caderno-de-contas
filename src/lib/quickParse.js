@@ -106,9 +106,23 @@ export function parseRapido(frase, { categories = [], cartoes = [], bancos = [],
   let texto = normalizar(original);
   const remover = [];
 
-  // Parcelas: "3x", "em 3 vezes", "parcelado em 3"
+  // Compra antiga já no meio: "parcela 5 de 10", "parcela 5/10".
+  // Sai da frase antes da data, senão "5/10" viraria 5 de outubro.
   let numParcelas = null;
-  const mParc = texto.match(/\b(?:em\s+)?(\d{1,2})\s*(?:x|vezes)\b/) || texto.match(/\bparcelad[oa]\s+em\s+(\d{1,2})\b/);
+  let parcelaAtual = 1;
+  const mAtual = texto.match(/\bparcelas?\s+(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})\b/);
+  if (mAtual) {
+    const atual = parseInt(mAtual[1], 10);
+    const total = parseInt(mAtual[2], 10);
+    if (total >= 2 && total <= 48 && atual >= 1 && atual <= total) {
+      numParcelas = total;
+      parcelaAtual = atual;
+    }
+    texto = texto.replace(mAtual[0], " ").replace(/\s+/g, " ").trim();
+  }
+
+  // Parcelas: "3x", "em 3 vezes", "parcelado em 3"
+  const mParc = numParcelas ? null : texto.match(/\b(?:em\s+)?(\d{1,2})\s*(?:x|vezes)\b/) || texto.match(/\bparcelad[oa]\s+em\s+(\d{1,2})\b/);
   if (mParc) {
     const n = parseInt(mParc[1], 10);
     if (n >= 2 && n <= 48) numParcelas = n;
@@ -293,6 +307,7 @@ export function parseRapido(frase, { categories = [], cartoes = [], bancos = [],
     date,
     repeticao: numParcelas ? "parcelada" : fixa ? "fixa" : "unica",
     numParcelas: numParcelas || 2,
+    parcelaAtual,
     jaPago: type === "receita" ? true : jaPago,
     valido: Boolean(desc && value),
   };

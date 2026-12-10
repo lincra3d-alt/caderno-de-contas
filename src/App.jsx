@@ -5,6 +5,7 @@ import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import BancosSection from "./components/BancosSection";
 import { bancosEmUso, bancoDoLancamento, infoBanco } from "./lib/bancos";
+import { faturaMesDaCompra, faturaPrevista, somarMeses } from "./lib/fatura";
 import CompareView from "./components/CompareView";
 import TransactionModal from "./components/TransactionModal";
 import PendingSummary from "./components/PendingSummary";
@@ -51,15 +52,6 @@ function saudacao() {
 // Quantos meses de uma despesa fixa são lançados de uma vez.
 const RECURRING_MONTHS = 12;
 
-// Compra nova feita depois do fechamento entra na fatura do mês seguinte.
-// Parcelas e despesas fixas não passam por aqui: a data delas já é o mês.
-function faturaMesDaCompra(dateISO, diaFechamento) {
-  const [y, m, d] = dateISO.split("-").map(Number);
-  const fecha = Number(diaFechamento) || 0;
-  if (!fecha || d <= fecha) return `${y}-${String(m).padStart(2, "0")}`;
-  const next = new Date(y, m, 1);
-  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`;
-}
 
 function LoginScreen() {
   const [busy, setBusy] = useState(false);
@@ -192,6 +184,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [repeticao, setRepeticao] = useState("unica"); // unica | parcelada | fixa
   const [numParcelas, setNumParcelas] = useState(2);
+  // Parcela em que a compra está hoje, para registrar compras antigas.
+  const [parcelaAtual, setParcelaAtual] = useState(1);
+  // Fatura escolhida à mão. Vazio quer dizer "a que o app calcular".
+  const [faturaEscolhida, setFaturaEscolhida] = useState("");
   // Um lançamento novo entra como "a pagar": marcar como pago é a exceção.
   const [jaPago, setJaPago] = useState(false);
   const [showNewCategory, setShowNewCategory] = useState(false);
@@ -218,6 +214,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setContaBanco("");
     setBusca("");
   }, [householdId]);
+
+  useEffect(() => {
+    setFaturaEscolhida("");
+  }, [cardId, date, repeticao]);
 
   // Se o cartão escolhido for excluído, limpa a seleção do formulário.
   useEffect(() => {
@@ -476,7 +476,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function salvarLancamento(d) {
-    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", targets = [householdId] } = d;
+    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, targets = [householdId] } = d;
     const status = tipo === "despesa" ? (pago ? "pago" : "pendente") : "pago";
 
     const base = {
@@ -493,12 +493,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     };
 
     const parcelasCount = Math.max(2, Math.min(48, parseInt(nParc, 10) || 2));
+    // Compra antiga: só entram as parcelas que ainda faltam, com a numeração real.
+    const primeira = Math.max(1, Math.min(parcelasCount, parseInt(pAtual, 10) || 1));
 
     // Mês da fatura: só a compra avulsa é empurrada pelo fechamento.
     // Parcela e despesa fixa já nascem com uma data por mês.
     const cartaoEscolhido = tipo === "despesa" ? cartoes.find((c) => c.id === cartaoId) : null;
-    const faturaBase = cartaoEscolhido && rep === "unica" ? faturaMesDaCompra(data, cartaoEscolhido.diaFechamento) : null;
-    const faturaDoMesDe = (dataISO) => (cartaoEscolhido ? { faturaMes: faturaBase || dataISO.slice(0, 7) } : {});
+    // A fatura escolhida à mão vale para o primeiro mês; os seguintes andam junto.
+    const faturaInicial = cartaoEscolhido ? faturaManual || faturaPrevista(data, rep, cartaoEscolhido) : null;
+    const faturaDoMesDe = (i) => (cartaoEscolhido ? { faturaMes: somarMeses(faturaInicial, i) } : {});
 
     try {
       if (rep === "parcelada" && parcelasCount > 1) {
@@ -506,15 +509,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           targets.map(async (hid) => {
             const groupId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${hid.slice(0, 4)}`;
             await Promise.all(
-              Array.from({ length: parcelasCount }, (_, i) =>
+              Array.from({ length: parcelasCount - primeira + 1 }, (_, i) =>
                 addDoc(collection(db, "households", hid, "lancamentos"), {
                   ...base,
-                  desc: `${texto.trim()} (${i + 1}/${parcelasCount})`,
+                  desc: `${texto.trim()} (${primeira + i}/${parcelasCount})`,
                   amount: value,
                   date: addMonths(data, i),
-                  ...faturaDoMesDe(addMonths(data, i)),
+                  ...faturaDoMesDe(i),
                   installmentGroupId: groupId,
-                  installmentIndex: i + 1,
+                  installmentIndex: primeira + i,
                   installmentTotal: parcelasCount,
                 })
               )
@@ -535,7 +538,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                   desc: texto.trim(),
                   amount: value,
                   date: addMonths(data, i),
-                  ...faturaDoMesDe(addMonths(data, i)),
+                  ...faturaDoMesDe(i),
                   recurringGroupId: groupId,
                   recorrente: true,
                 })
@@ -551,7 +554,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               desc: texto.trim(),
               amount: value,
               date: data,
-              ...faturaDoMesDe(data),
+              ...faturaDoMesDe(0),
             })
           )
         );
@@ -579,6 +582,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       jaPago,
       cardId: type === "despesa" ? cardId : "",
       banco: contaBanco,
+      faturaMes: type === "despesa" && cardId ? faturaEscolhida : "",
+      parcelaAtual: repeticao === "parcelada" ? parcelaAtual : 1,
       targets: [householdId, ...Array.from(alsoAddTo)],
     };
     if (repeticao === "unica" && !confirmarSeRepetido(dados)) return;
@@ -588,6 +593,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setAmount("");
     setRepeticao("unica");
     setNumParcelas(2);
+    setParcelaAtual(1);
+    setFaturaEscolhida("");
     setJaPago(false);
     setAlsoAddTo(new Set());
     setCategoriaManual(false);
@@ -642,14 +649,19 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     if (d.type === "receita") return `${nome}: entrada de ${valor}, somada ao seu dinheiro do mês.`;
     if (d.repeticao === "parcelada") {
       const n = Math.max(2, Math.min(48, parseInt(d.numParcelas, 10) || 2));
+      const pa = Math.max(1, Math.min(n, parseInt(d.parcelaAtual, 10) || 1));
       const onde = cartao ? ` no cartão ${cartao.nome}` : "";
+      if (pa > 1) {
+        const fat = cartao ? `, a primeira na fatura de ${monthLabelLong(d.faturaMes || d.date.slice(0, 7)).toLowerCase()}` : "";
+        return `${nome}: parcelas ${pa} a ${n} de ${valor}${onde}${fat}. As anteriores ficam fora, porque já foram pagas.`;
+      }
       return `${nome}: ${n} parcelas de ${valor}${onde}. ${d.jaPago ? "A primeira já está paga e as outras" : "Todas"} ficam a pagar, uma em cada mês.`;
     }
     if (d.repeticao === "fixa") {
       return `${nome}: conta fixa de ${valor} todo mês. ${d.jaPago ? "A deste mês já está paga." : "A deste mês ficou a pagar."}`;
     }
     if (cartao) {
-      const fatura = faturaMesDaCompra(d.date, cartao.diaFechamento);
+      const fatura = d.faturaMes || faturaMesDaCompra(d.date, cartao.diaFechamento);
       return `${nome}: ${valor} na fatura de ${monthLabelLong(fatura).toLowerCase()} do cartão ${cartao.nome}. Fica a pagar até você pagar a fatura.`;
     }
     if (contaNome && d.repeticao === "unica") {
@@ -680,6 +692,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setDate(r.date);
     setRepeticao(r.repeticao);
     setNumParcelas(r.numParcelas);
+    setParcelaAtual(r.parcelaAtual || 1);
     setJaPago(r.jaPago);
     setCardId(r.cardId || "");
     setContaBanco(r.banco || "");
@@ -1283,6 +1296,34 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                   </div>
                 )}
 
+                {type === "despesa" && cardId && cartoes.find((c) => c.id === cardId) && date && (() => {
+                  const cartaoForm = cartoes.find((c) => c.id === cardId);
+                  const automatica = faturaPrevista(date, repeticao, cartaoForm);
+                  const escolhida = faturaEscolhida || automatica;
+                  const empurrada = repeticao === "unica" && automatica !== date.slice(0, 7);
+                  return (
+                    <div>
+                      <label className="cdc-label" htmlFor="f-fatura">
+                        {repeticao === "parcelada" ? "Primeira parcela entra na fatura de" : repeticao === "fixa" ? "Primeiro mês entra na fatura de" : "Entra na fatura de"}
+                      </label>
+                      <input
+                        id="f-fatura"
+                        type="month"
+                        className="cdc-input mono"
+                        value={escolhida}
+                        onChange={(ev) => setFaturaEscolhida(ev.target.value === automatica ? "" : ev.target.value)}
+                      />
+                      <div style={{ fontSize: 11, marginTop: 5, color: faturaEscolhida ? "var(--teal)" : empurrada ? "var(--gold)" : "var(--ink-faint)" }}>
+                        {faturaEscolhida
+                          ? "Fatura escolhida por você."
+                          : empurrada
+                            ? `Depois do fechamento (dia ${cartaoForm.diaFechamento}), por isso vai para ${monthLabel(automatica)}. Se for de ${monthLabel(date.slice(0, 7))}, troque aqui.`
+                            : `${cartaoForm.nome} fecha dia ${cartaoForm.diaFechamento}.`}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div style={{ gridColumn: "1 / -1" }}>
                   <label className="cdc-label">Se repete?</label>
                   <div className="cdc-seg">
@@ -1326,6 +1367,29 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                       <span>
                         vezes de <strong className="mono">{amount ? formatBRL(parseFloat(amount.replace(",", ".")) || 0) : "R$ 0,00"}</strong>
                         {" "}· total <strong className="mono">{amount ? formatBRL((parseFloat(amount.replace(",", ".")) || 0) * (numParcelas || 0)) : "R$ 0,00"}</strong>
+                      </span>
+                    </div>
+                  )}
+
+                  {repeticao === "parcelada" && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--ink-soft)", flexWrap: "wrap", marginTop: 10 }}>
+                      <span>Esta é a parcela</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={numParcelas || 48}
+                        value={parcelaAtual}
+                        onChange={(e) => setParcelaAtual(e.target.value === "" ? "" : parseInt(e.target.value, 10) || 1)}
+                        onBlur={() => setParcelaAtual((prev) => Math.max(1, Math.min(parseInt(numParcelas, 10) || 2, parseInt(prev, 10) || 1)))}
+                        className="cdc-input mono"
+                        style={{ width: 72, padding: "7px 10px" }}
+                        aria-label="Número da parcela atual"
+                      />
+                      <span>de {numParcelas || 2}</span>
+                      <span style={{ width: "100%", fontSize: 11, color: "var(--ink-faint)" }}>
+                        {parseInt(parcelaAtual, 10) > 1
+                          ? `Compra antiga: entram só as parcelas ${parcelaAtual} a ${numParcelas || 2}, a partir da data acima. As anteriores ficam fora.`
+                          : "Para registrar uma compra que já está no meio, diga em qual parcela ela está hoje."}
                       </span>
                     </div>
                   )}

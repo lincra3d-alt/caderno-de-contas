@@ -1,12 +1,13 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { Mic, MicOff, Zap, SlidersHorizontal, CreditCard, CalendarDays, Tag, Repeat, CheckCircle2, Circle } from "lucide-react";
 import { parseRapido, criarReconhecimentoVoz } from "../lib/quickParse";
-import { formatBRL, formatDateShort } from "../lib/theme";
+import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
+import { faturaPrevista } from "../lib/fatura";
 import { PiggyBank } from "lucide-react";
 import BancoLogo from "./BancoLogo";
 import { infoBanco } from "../lib/bancos";
 
-const EXEMPLOS = ["almoço 45 no crédito nubank", "mercado 80 no débito itaú", "recebi salário 3200 no itaú", "guardei 200 no cofrinho nubank", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
+const EXEMPLOS = ["almoço 45 no crédito nubank", "geladeira 280 parcela 5 de 10 nubank", "mercado 80 no débito itaú", "recebi salário 3200 no itaú", "guardei 200 no cofrinho nubank", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
 
 // Lançamento em uma linha: a pessoa escreve ou fala e o app preenche o resto.
 export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos = [], regras, onSave, onDetalhar, autoFocus = false }) {
@@ -17,6 +18,9 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
   const reconRef = useRef(null);
   const [vozDisponivel] = useState(() => Boolean(criarReconhecimentoVoz()));
   const [exemplo, setExemplo] = useState(0);
+  // Quando o fechamento empurra a compra para a fatura seguinte, a pessoa pode
+  // trazer de volta para a fatura do mês da data com um toque.
+  const [usarMesDaData, setUsarMesDaData] = useState(false);
 
   useEffect(() => {
     const t = setInterval(() => setExemplo((i) => (i + 1) % EXEMPLOS.length), 3500);
@@ -27,6 +31,13 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
   const cartao = r?.cardId ? cartoes.find((c) => c.id === r.cardId) : null;
   const cofrinho = r?.cofrinhoId ? cofrinhos.find((c) => c.id === r.cofrinhoId) : null;
   const bancoConta = !cartao && r?.banco ? bancos.find((b) => b.key === r.banco) || infoBanco(r.banco) : null;
+  const faturaAuto = r && cartao ? faturaPrevista(r.date, r.repeticao, cartao) : null;
+  const empurrada = Boolean(faturaAuto && r.repeticao === "unica" && faturaAuto !== r.date.slice(0, 7));
+  const faturaFinal = faturaAuto ? (empurrada && usarMesDaData ? r.date.slice(0, 7) : faturaAuto) : null;
+
+  useEffect(() => {
+    if (!empurrada) setUsarMesDaData(false);
+  }, [empurrada]);
 
   function falar() {
     if (ouvindo) {
@@ -53,11 +64,12 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
     e?.preventDefault();
     if (!r?.valido || salvando) return;
     setSalvando(true);
-    const ok = await onSave(r);
+    const ok = await onSave(faturaFinal ? { ...r, faturaMes: faturaFinal } : r);
     setSalvando(false);
     if (ok) {
       setAviso({ ok: true, text: `${r.type === "receita" ? "Entrada" : "Saída"} "${r.desc}" de ${formatBRL(r.value)} lançada.` });
       setTexto("");
+      setUsarMesDaData(false);
     }
   }
 
@@ -122,14 +134,15 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           {r.desc && <strong style={{ fontSize: 13, marginRight: 4 }}>{r.desc}</strong>}
           {r.category && chip(Tag, r.category)}
           {chip(CalendarDays, formatDateShort(r.date))}
-          {cartao && chip(CreditCard, cartao.nome)}
+          {cartao && chip(CreditCard, `${cartao.nome} · fatura ${monthLabel(faturaFinal)}`, empurrada && !usarMesDaData ? "var(--gold)" : undefined)}
           {cofrinho && chip(PiggyBank, `cofrinho ${cofrinho.nome}`, "var(--teal)")}
           {bancoConta && (
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, padding: "3px 10px 3px 3px", borderRadius: 999, background: "var(--paper)", border: "1px solid var(--line)" }}>
               <BancoLogo banco={bancoConta} size={20} /> {cofrinho ? bancoConta.nome : `conta ${bancoConta.nome}`}
             </span>
           )}
-          {r.repeticao === "parcelada" && chip(Repeat, `${r.numParcelas}x de ${formatBRL(r.value || 0)}`)}
+          {r.repeticao === "parcelada" &&
+            chip(Repeat, r.parcelaAtual > 1 ? `parcelas ${r.parcelaAtual} a ${r.numParcelas} de ${formatBRL(r.value || 0)}` : `${r.numParcelas}x de ${formatBRL(r.value || 0)}`)}
           {r.repeticao === "fixa" && chip(Repeat, "todo mês")}
           {r.type === "despesa" && chip(r.jaPago ? CheckCircle2 : Circle, r.jaPago ? "já pago" : "a pagar", r.jaPago ? "var(--income)" : "var(--expense)")}
           <button
@@ -138,6 +151,23 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
             style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: "auto", border: "none", background: "none", cursor: "pointer", color: "var(--teal)", fontSize: 12, fontWeight: 600, padding: 0 }}
           >
             <SlidersHorizontal size={13} /> Ajustar detalhes
+          </button>
+        </div>
+      )}
+
+      {r && empurrada && (
+        <div style={{ marginTop: 8, fontSize: 12, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span>
+            {usarMesDaData
+              ? `Vai na fatura de ${monthLabel(faturaFinal)}, como você escolheu.`
+              : `Depois do fechamento do ${cartao.nome} (dia ${cartao.diaFechamento}), por isso vai para a fatura de ${monthLabel(faturaAuto)}.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setUsarMesDaData((v) => !v)}
+            style={{ border: "none", background: "none", padding: 0, cursor: "pointer", color: "var(--teal)", fontSize: 12, fontWeight: 600 }}
+          >
+            {usarMesDaData ? `Voltar para ${monthLabel(faturaAuto)}` : `Lançar na fatura de ${monthLabel(r.date.slice(0, 7))}`}
           </button>
         </div>
       )}
