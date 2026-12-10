@@ -58,7 +58,11 @@ export default function BancosSection({ householdId, user, debts, entries, selec
     const fatura = entries.filter((e) => cardIds.has(e.cardId) && faturaDoLancamento(e) === selectedMonth).reduce((s, e) => s + e.amount, 0);
     const emprestimoRestante = entries.filter((e) => empIds.has(e.emprestimoId) && pend(e)).reduce((s, e) => s + e.amount, 0);
     const guardado = cofrinhos.reduce((s, c) => s + saldoCofrinho(c), 0);
-    const movimentos = entries.filter((e) => e.date.slice(0, 7) === selectedMonth && bancoDoLancamento(e, debts) === key);
+    // Compra no cartão aparece no mês da fatura em que ela cai, para a lista
+    // bater com o valor da fatura. O resto segue a data do lançamento.
+    const movimentos = entries.filter(
+      (e) => bancoDoLancamento(e, debts) === key && (e.cardId ? faturaDoLancamento(e) : e.date.slice(0, 7)) === selectedMonth
+    );
     const gastosConta = movimentos.filter((e) => e.type === "despesa" && e.banco && !e.cofrinhoId && !e.emprestimoId).reduce((s, e) => s + e.amount, 0);
     const entradasConta = movimentos.filter((e) => e.type === "receita" && !e.cofrinhoId).reduce((s, e) => s + e.amount, 0);
     return { cards, emprestimos, cofrinhos, fatura, emprestimoRestante, guardado, movimentos, gastosConta, entradasConta };
@@ -546,7 +550,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         </div>
       </Secao>
 
-      <Secao Icon={Wallet} titulo={`Movimentos de ${monthLabel(selectedMonth)}`} sub={`Tudo do mês ligado ao ${banco.nome}: conta, cartões, empréstimos e cofrinhos`}>
+      <Secao Icon={Wallet} titulo={`Movimentos de ${monthLabel(selectedMonth)}`} sub={`Tudo do mês ligado ao ${banco.nome}. Compras no cartão aparecem no mês da fatura.`}>
         {movimentos.length === 0 ? (
           <Vazio texto="Nada lançado neste banco no mês. No lançamento rápido, diga o nome do banco, como 'mercado 80 no débito itaú'." />
         ) : (
@@ -596,6 +600,7 @@ function Movimento({ e, onClick, debts = [] }) {
         <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>
           {formatDateShort(e.date)}
           {onde ? ` · ${onde}` : ""}
+          {e.cardId && faturaDoLancamento(e) !== e.date.slice(0, 7) ? ` · fatura de ${monthLabel(faturaDoLancamento(e))}` : ""}
           {pend(e) ? " · a pagar" : ""}
         </div>
       </div>
