@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from "react";
 import { Plus, ChevronDown, ChevronUp, Trash2, CreditCard, CheckCircle2, Pencil, AlertTriangle, Info } from "lucide-react";
 import { db } from "../firebase";
-import { collection, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
+import { collection, addDoc, deleteDoc, doc, updateDoc, deleteField } from "firebase/firestore";
 import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
 import BancoLogo, { BancoPicker } from "./BancoLogo";
-import { bancoDoCartao, infoBanco, detectarBanco } from "../lib/bancos";
+import { bancoDoCartao, infoBanco, detectarBanco, bancosEmUso } from "../lib/bancos";
+import PagarDialog from "./PagarDialog";
 import { contaDoLimite } from "../lib/limite";
 
 // A coleção no banco continua se chamando "dividas" para aproveitar as regras
@@ -119,22 +120,39 @@ export default function CardsSection({ householdId, user, cards, entries, select
     await deleteDoc(doc(db, "households", householdId, "dividas", item.id));
   }
 
-  async function handlePagarFatura(card, compras) {
+  const [faturaPagar, setFaturaPagar] = useState(null); // { card, abertas, total }
+  const contasPagar = bancosEmUso(cards, entries);
+
+  function handlePagarFatura(card, compras) {
     const abertas = compras.filter((c) => (c.status || "pago") === "pendente");
     if (abertas.length === 0) return;
-    const ok = window.confirm(
-      `Pagar a fatura de ${monthLabel(selectedMonth)} do ${card.nome}?\n\n${formatBRL(abertas.reduce((s, c) => s + c.amount, 0))} em ${abertas.length} ${abertas.length === 1 ? "compra" : "compras"}. Todas ficam como pagas.`
-    );
-    if (!ok) return;
+    setFaturaPagar({ card, abertas, total: abertas.reduce((s, c) => s + c.amount, 0) });
+  }
+
+  async function confirmarFatura(conta) {
     setBusy(true);
     await Promise.all(
-      abertas.map((c) => updateDoc(doc(db, "households", householdId, "lancamentos", c.id), { status: "pago" }))
+      faturaPagar.abertas.map((c) =>
+        updateDoc(doc(db, "households", householdId, "lancamentos", c.id), { status: "pago", pagoEm: hojePago(), pagoDe: conta || deleteField() })
+      )
     );
     setBusy(false);
+    setFaturaPagar(null);
   }
 
   return (
     <div style={{ marginBottom: 34 }}>
+      {faturaPagar && (
+        <PagarDialog
+          titulo={`Pagar a fatura ${faturaPagar.card.nome}`}
+          descricao={`Fatura de ${monthLabel(selectedMonth)}: ${faturaPagar.abertas.length} ${faturaPagar.abertas.length === 1 ? "compra" : "compras"}, todas ficam pagas.`}
+          total={faturaPagar.total}
+          contas={contasPagar}
+          sugestao={contasPagar.some((b) => b.key === bancoDoCartao(faturaPagar.card)) ? bancoDoCartao(faturaPagar.card) : ""}
+          onConfirm={confirmarFatura}
+          onClose={() => setFaturaPagar(null)}
+        />
+      )}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
         <div>
           <h2 className="cdc-section-title">{titulo}</h2>
@@ -546,4 +564,9 @@ function InterruptorCompartilhado({ ligado, onChange }) {
       </span>
     </label>
   );
+}
+
+function hojePago() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }

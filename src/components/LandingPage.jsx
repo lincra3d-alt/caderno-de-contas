@@ -17,7 +17,11 @@ import {
   ShieldCheck,
   Smartphone,
   BookOpen,
+  Landmark,
+  PlayCircle,
 } from "lucide-react";
+import TutorialVideo from "./TutorialVideo";
+import { TUTORIAIS, TUTORIAIS_VITRINE } from "../lib/tutoriais";
 import { signInWithGoogle } from "../firebase";
 import { parseRapido } from "../lib/quickParse";
 import { theme, globalStyle, formatBRL, formatDateShort } from "../lib/theme";
@@ -72,7 +76,13 @@ const css = `
   @keyframes lpBlink { 50% { opacity: 0; } }
   @keyframes lpFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
   .lp-float { animation: lpFloat 6s ease-in-out infinite; }
+  .lp-videos { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 22px; margin-top: 32px; align-items: start; }
+  .lp-video-lista { display: flex; flex-direction: column; gap: 8px; }
+  .lp-video-lista button { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .lp-video-lista button.ativo { background: var(--ink); color: var(--cream); border-color: var(--ink); }
   @media (max-width: 980px) {
+    .lp-videos { grid-template-columns: minmax(0, 1fr); }
+    .lp-video-lista { flex-direction: row; flex-wrap: wrap; }
     .lp-hero-grid, .lp-creator { grid-template-columns: minmax(0, 1fr); gap: 40px; }
     .lp-features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .lp-h1 { font-size: 40px; }
@@ -194,7 +204,7 @@ function HeroShot() {
             <div className="mono" style={{ fontSize: 15, fontWeight: 700 }}>R$ 2.140,00</div>
           </div>
           <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px" }}>
-            <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 5 }}><PiggyBank size={11} color="var(--teal)" /> Guardado</div>
+            <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 5 }}><Landmark size={11} color="var(--teal)" /> Saldo nas contas</div>
             <div className="mono" style={{ fontSize: 15, fontWeight: 700, color: "var(--teal)" }}>R$ 6.300,00</div>
           </div>
         </div>
@@ -217,7 +227,7 @@ function LivreShot() {
           <strong className="mono">R$ 2.140,00</strong>
         </div>
         <div style={{ padding: "10px 12px" }}>
-          <div style={{ color: "var(--ink-soft)" }}>Guardado</div>
+          <div style={{ color: "var(--ink-soft)" }}>Saldo nas contas</div>
           <strong className="mono" style={{ color: "var(--teal)" }}>R$ 6.300,00</strong>
         </div>
       </div>
@@ -238,10 +248,15 @@ function CartaoShot() {
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--ink-soft)", marginBottom: 4 }}>
         <span>Limite usado</span>
-        <span className="mono">R$ 1.932 de R$ 5.000</span>
+        <span className="mono">R$ 3.400 de R$ 5.000</span>
       </div>
-      <div style={{ height: 6, borderRadius: 3, background: "var(--line)", overflow: "hidden" }}>
-        <div style={{ width: "39%", height: "100%", background: "var(--teal)" }} />
+      <div style={{ height: 6, borderRadius: 3, background: "var(--line)", overflow: "hidden", display: "flex" }}>
+        <div style={{ width: "39%", height: "100%", background: "var(--gold, #C9A227)" }} />
+        <div style={{ width: "29%", height: "100%", background: "#5B5F8A" }} />
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, marginTop: 5 }}>
+        <span style={{ color: "var(--ink-soft)" }}>cartão R$ 1.932 · empréstimo R$ 1.468</span>
+        <strong className="mono" style={{ color: "var(--income)" }}>livre R$ 1.600</strong>
       </div>
     </div>
   );
@@ -334,13 +349,89 @@ function CadernoShot() {
   );
 }
 
+function ContasShot() {
+  const contas = [
+    ["Nubank", "R$ 2.350,00", "#820AD1"],
+    ["Itaú", "R$ 830,00", "#EC7000"],
+    ["Mercado Pago", "R$ 412,90", "#00B1EA"],
+  ];
+  return (
+    <div className="lp-mini">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
+        <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>Saldo nas contas</span>
+        <strong className="mono" style={{ fontSize: 16, color: "var(--teal)" }}>R$ 3.592,90</strong>
+      </div>
+      {contas.map(([n, v, c]) => (
+        <div key={n} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", borderTop: "1px solid var(--line)" }}>
+          <span style={{ width: 16, height: 16, borderRadius: 5, background: c }} />
+          <span style={{ flex: 1, fontSize: 11 }}>{n}</span>
+          <strong className="mono" style={{ fontSize: 11 }}>{v}</strong>
+        </div>
+      ))}
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0 0", borderTop: "1px dashed var(--line)", fontSize: 10, color: "var(--teal)" }}>
+        <PiggyBank size={11} /> Cofrinho Viagem, fora do total <strong className="mono" style={{ marginLeft: "auto" }}>R$ 1.200,00</strong>
+      </div>
+    </div>
+  );
+}
+
+function SalarioShot() {
+  return (
+    <div className="lp-mini">
+      <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6 }}>Salário em fevereiro</div>
+      {[
+        ["Adiantamento em 20/02", "R$ 2.000,00"],
+        ["Salário líquido em 05/02", "R$ 3.000,00"],
+      ].map(([t, v]) => (
+        <div key={t} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "3px 0" }}>
+          <span style={{ color: "var(--ink-soft)" }}>{t}</span>
+          <strong className="mono" style={{ color: "var(--income)" }}>{v}</strong>
+        </div>
+      ))}
+      <div style={{ fontSize: 10, color: "var(--ink-faint)", padding: "2px 0 4px" }}>bruto R$ 5.000 − adiantamento de janeiro R$ 2.000</div>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, paddingTop: 5, borderTop: "1px solid var(--line)" }}>
+        <strong>Total do salário no ciclo</strong>
+        <strong className="mono">R$ 5.000,00</strong>
+      </div>
+    </div>
+  );
+}
+
+function DevoShot() {
+  return (
+    <div className="lp-mini">
+      <div style={{ display: "flex", gap: 4, marginBottom: 8, flexWrap: "wrap" }}>
+        {["Hoje", "Dia 10", "Dia 15", "Fim do mês"].map((d) => (
+          <span key={d} style={{ fontSize: 10, padding: "3px 7px", border: "1px solid var(--line)", borderRadius: 6, fontWeight: d === "Dia 15" ? 700 : 400, borderColor: d === "Dia 15" ? "var(--ink)" : "var(--line)" }}>{d}</span>
+        ))}
+      </div>
+      <div style={{ textAlign: "center", padding: "4px 0 8px" }}>
+        <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>Devo até 15/01</div>
+        <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: "var(--expense)" }}>R$ 1.820,00</div>
+      </div>
+      {[
+        ["Fatura Nubank · vence 10/01", "R$ 1.240,00"],
+        ["Conta de luz · vence 12/01", "R$ 180,00"],
+      ].map(([t, v]) => (
+        <div key={t} style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, padding: "4px 0", borderTop: "1px dashed var(--line)" }}>
+          <span>{t}</span>
+          <strong className="mono">{v}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const RECURSOS = [
   { Icon: Zap, titulo: "Lançamento em 3 segundos", texto: "Escreva ou fale do jeito que você falaria: \"almoço 45 no crédito nubank\". O app separa valor, categoria, data, cartão e parcelas sozinho.", Shot: QuickDemo },
   { Icon: Wallet, titulo: "Quanto está livre de verdade", texto: "Nada de ilusão de saldo. O app desconta faturas, contas a vencer e o que você guardou, e mostra quanto dá para gastar por dia.", Shot: LivreShot },
-  { Icon: CreditCard, titulo: "Cartões e faturas", texto: "Cada compra cai na fatura certa pelo dia de fechamento. Veja quanto já usou do limite e o que vence em cada mês.", Shot: CartaoShot },
-  { Icon: Repeat, titulo: "Parcelas sem susto", texto: "Antes de parcelar, veja como ficam os próximos meses. O app avisa se a parcela vai apertar o orçamento lá na frente.", Shot: ParcelaShot },
+  { Icon: Landmark, titulo: "Todas as contas num lugar", texto: "Cada banco com seus cartões, empréstimos e cofrinhos. Veja o saldo de cada conta e o total delas, com os cofrinhos à parte.", Shot: ContasShot },
+  { Icon: CreditCard, titulo: "Cartões, faturas e limite real", texto: "Cada compra cai na fatura certa pelo fechamento. Pague a fatura com um toque e veja o limite livre de verdade, mesmo quando o banco divide o limite com empréstimos.", Shot: CartaoShot },
+  { Icon: Repeat, titulo: "Parcelas sem susto", texto: "Antes de parcelar, veja quanto sobra em cada mês. Compra antiga? Lance só as parcelas que faltam. O total soma as parcelas de verdade.", Shot: ParcelaShot },
+  { Icon: CalendarDays, titulo: "Quanto devo até o dia", texto: "Escolha uma data e veja quanto falta pagar até ela, com as atrasadas separadas. Compras no cartão contam pelo vencimento da fatura.", Shot: DevoShot },
+  { Icon: Wallet, titulo: "Salário com adiantamento", texto: "Configure o adiantamento por valor ou porcentagem e descontos fixos com mês final. O app mostra bruto, desconto e líquido, sem contar duas vezes.", Shot: SalarioShot },
   { Icon: Upload, titulo: "Importe o extrato do banco", texto: "Traga dezenas de lançamentos de uma vez com o arquivo OFX ou CSV do seu banco. Repetidos são detectados antes de entrar.", Shot: ImportShot },
-  { Icon: Users, titulo: "Contas da casa em conjunto", texto: "Crie cadernos separados e convide quem mora com você. Cada um vê o que é seu, o que é da casa e pode comparar os gastos.", Shot: CadernoShot },
+  { Icon: Users, titulo: "Contas da casa em conjunto", texto: "Crie cadernos separados e convide quem mora com você com um código. Todos lançam no mesmo caderno e podem comparar os gastos.", Shot: CadernoShot },
 ];
 
 const FOTOS = [
@@ -348,6 +439,32 @@ const FOTOS = [
   { src: "/criador/torcida.jpg", legenda: "Dia de jogo", style: { width: "40%", height: 290, right: "0%", top: 40, transform: "rotate(6deg)", zIndex: 2 }, pos: "50% 30%" },
   { src: "/criador/praia.jpg", legenda: "Mar e sol", style: { width: "44%", height: 300, left: "24%", top: 175, transform: "rotate(-1.5deg)", zIndex: 3 }, pos: "60% 55%" },
 ];
+
+// Vídeos curtos de passo a passo, os mesmos da ajuda dentro do app.
+function VitrineVideos() {
+  const [sel, setSel] = useState(TUTORIAIS_VITRINE[0]);
+  return (
+    <section className="lp-section" style={{ paddingTop: 0 }}>
+      <div className="lp-wrap">
+        <div className="lp-kicker" style={{ display: "flex", alignItems: "center", gap: 6 }}><PlayCircle size={15} /> Veja funcionando</div>
+        <h2 className="lp-h2">Passo a passo de cada função</h2>
+        <p className="lp-sub">Escolha uma função e veja, em poucos segundos, como fazer no app.</p>
+        <div className="lp-videos">
+          <div className="lp-video-lista">
+            {TUTORIAIS_VITRINE.map((k) => (
+              <button key={k} type="button" onClick={() => setSel(k)} className={sel === k ? "ativo" : ""}>
+                <PlayCircle size={15} /> {TUTORIAIS[k].titulo}
+              </button>
+            ))}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <TutorialVideo key={sel} video={TUTORIAIS[sel]} altura={300} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 export default function LandingPage() {
   const [busy, setBusy] = useState(false);
@@ -401,7 +518,7 @@ export default function LandingPage() {
               Saiba quanto você <em>pode gastar hoje</em>, não só quanto tem na conta.
             </h1>
             <p className="lp-lead">
-              Anote um gasto em segundos, por texto ou voz. O Caderno de Contas junta conta, cartões, parcelas e reservas num só lugar e mostra o dinheiro que está livre de verdade.
+              Anote um gasto em segundos, por texto ou voz. O Caderno de Contas junta contas, cartões, parcelas, empréstimos, salário e cofrinhos num só lugar e mostra o dinheiro que está livre de verdade.
             </p>
             {botaoGoogle("Começar grátis com Google")}
             {err && <div style={{ marginTop: 12, fontSize: 13, color: "#FF9D85" }}>{err}</div>}
@@ -438,6 +555,8 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <VitrineVideos />
+
       <section className="lp-section" style={{ background: "#fff", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }}>
         <div className="lp-wrap">
           <div className="lp-kicker">Como funciona</div>
@@ -446,7 +565,7 @@ export default function LandingPage() {
             {[
               ["Entre com o Google", "Um clique e pronto. Seu caderno pessoal é criado na hora, sem cadastro e sem senha nova."],
               ["Anote ou importe", "Lance os gastos pelo lançamento rápido ou traga o extrato do banco de uma vez."],
-              ["Veja o que sobra", "Acompanhe o livre para gastar, as faturas e as parcelas dos próximos meses."],
+              ["Veja o que sobra", "Acompanhe o livre para gastar, o saldo das contas, as faturas e quanto você deve até cada dia."],
             ].map(([t, d], i) => (
               <div key={t} className="lp-step" style={{ background: "var(--paper)" }}>
                 <div className="lp-step-n">{i + 1}</div>

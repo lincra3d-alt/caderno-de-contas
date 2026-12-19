@@ -26,7 +26,11 @@ export const BANCOS = [
   { key: "banrisul", nome: "Banrisul", cor: "#0060A8", texto: "#FFFFFF", marca: "banrisul", aliases: ["banrisul"] },
   { key: "safra", nome: "Safra", cor: "#1B2A4A", texto: "#C9A961", marca: "safra", aliases: ["safra", "banco safra"] },
   { key: "porto", nome: "Porto Bank", cor: "#0046C0", texto: "#FFFFFF", marca: "porto", aliases: ["porto", "porto seguro", "porto bank"] },
+  // Não é banco: é o dinheiro em papel, controlado como uma conta.
+  { key: "dinheiro", nome: "Dinheiro em espécie", cor: "#2F855A", texto: "#FFFFFF", marca: "R$", especie: true, aliases: ["dinheiro", "especie", "em especie", "dinheiro em especie", "dinheiro vivo", "cash"] },
 ];
+
+export const CHAVE_DINHEIRO = "dinheiro";
 
 export function norm(texto) {
   return (texto || "")

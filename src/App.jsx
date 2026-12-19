@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2, LayoutDashboard, PlusCircle, CreditCard, ListChecks, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Menu, Wallet, Clock, Tag, CalendarDays, CheckCircle, Lock, PiggyBank, Upload } from "lucide-react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2, LayoutDashboard, PlusCircle, CreditCard, ListChecks, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Menu, Wallet, Clock, Tag, CalendarDays, CheckCircle, Lock, Upload, Landmark } from "lucide-react";
 import { db, watchAuthState, signInWithGoogle } from "./firebase";
 import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
@@ -17,6 +17,14 @@ import CadernosBar from "./components/CadernosBar";
 import SharedNotebookView from "./components/SharedNotebookView";
 import QuickEntry from "./components/QuickEntry";
 import ImportDialog from "./components/ImportDialog";
+import DevoAteData from "./components/DevoAteData";
+import SalarioResumo from "./components/SalarioResumo";
+import SaldoContasDialog from "./components/SaldoContasDialog";
+import PagarDialog from "./components/PagarDialog";
+import RegraDiaCampos from "./components/RegraDiaCampos";
+import { dataPelaRegra, textoRegra } from "./lib/diasUteis";
+import { saldosDasContas, hojeISO } from "./lib/saldoContas";
+import { planejarSalario, planoVazio, configDoGrupo, configAtiva, r2 } from "./lib/salario";
 import LandingPage from "./components/LandingPage";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
@@ -180,6 +188,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Depois que a pessoa escolhe a categoria na mão, o app para de sugerir.
   const [categoriaManual, setCategoriaManual] = useState(false);
   const [importAberto, setImportAberto] = useState(false);
+  const [devoAberto, setDevoAberto] = useState(false);
+  const [saldoAberto, setSaldoAberto] = useState(false);
+  const [faturaPagar, setFaturaPagar] = useState(null); // { cartao, mes, abertas, total }
 
   function trocarAba(key) {
     setAba(key);
@@ -201,6 +212,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [faturaEscolhida, setFaturaEscolhida] = useState("");
   // Último mês de uma recorrência com prazo (AAAA-MM). Vazio: sem data para acabar.
   const [fimRecorrencia, setFimRecorrencia] = useState("");
+  // Dia de recebimento da entrada fixa: dia da data ou Nº dia útil.
+  const [regraForm, setRegraForm] = useState({ tipo: "dia", n: 5, sabado: true });
   // Um lançamento novo entra como "a pagar": marcar como pago é a exceção.
   const [jaPago, setJaPago] = useState(false);
   const [showNewCategory, setShowNewCategory] = useState(false);
@@ -254,6 +267,71 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     );
     return () => unsubscribe();
   }, [householdId]);
+
+  // Grava um plano do salário (adiantamentos e líquidos) num lote só.
+  // Adiantamento tem id fixo, então gravar duas vezes não duplica.
+  async function aplicarPlanoSalario(plano) {
+    const col = collection(db, "households", householdId, "lancamentos");
+    const ops = [
+      ...plano.criar.map((c) => (lote) => lote.set(doc(col, c.id), c.dados)),
+      ...plano.atualizar.map((u) => (lote) => {
+        const dados = {};
+        Object.entries(u.dados).forEach(([k, v]) => {
+          dados[k] = v === null ? deleteField() : v;
+        });
+        lote.update(doc(col, u.id), dados);
+      }),
+      ...plano.apagar.map((id) => (lote) => lote.delete(doc(col, id))),
+    ];
+    for (let i = 0; i < ops.length; i += 400) {
+      const lote = writeBatch(db);
+      ops.slice(i, i + 400).forEach((op) => op(lote));
+      await lote.commit();
+    }
+  }
+
+  // Mantém salário e adiantamentos em dia sempre que os lançamentos mudam:
+  // ao editar, estender, apagar um mês ou virar o mês. O plano só traz
+  // diferenças, então quando está tudo certo nada é gravado.
+  const sincronizandoSalario = useRef(false);
+  const rodadasSalario = useRef([]);
+  useEffect(() => {
+    if (!householdId || loading || sincronizandoSalario.current) return;
+    const grupos = {};
+    entries.forEach((e) => {
+      if (e.recurringGroupId && e.type === "receita") (grupos[e.recurringGroupId] ||= []).push(e);
+    });
+    const planos = [];
+    Object.entries(grupos).forEach(([gid, grupo]) => {
+      const cfg = configDoGrupo(grupo);
+      if (!cfg) return;
+      const plano = planejarSalario(gid, grupo, entries, configAtiva(cfg) ? cfg : null);
+      if (!planoVazio(plano)) planos.push(plano);
+    });
+    // Adiantamento cujo salário foi todo apagado.
+    const orfaos = entries.filter((e) => e.adiantamentoDe && !grupos[e.adiantamentoDe]).map((e) => e.id);
+    if (orfaos.length) planos.push({ criar: [], atualizar: [], apagar: orfaos });
+    if (!planos.length) return;
+    // Trava de segurança: se algo não estabilizar, para em vez de gravar sem
+    // fim. Mais de 15 rodadas em 30 segundos não acontece em uso normal.
+    const agora = Date.now();
+    rodadasSalario.current = [...rodadasSalario.current.filter((t) => agora - t < 30000), agora];
+    if (rodadasSalario.current.length > 15) {
+      console.warn("Sincronização do salário interrompida para evitar repetição.");
+      return;
+    }
+    sincronizandoSalario.current = true;
+    (async () => {
+      try {
+        for (const p of planos) await aplicarPlanoSalario(p);
+      } catch (err) {
+        console.error(err);
+        setSaveError(true);
+      } finally {
+        sincronizandoSalario.current = false;
+      }
+    })();
+  }, [entries, householdId, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!householdId) return;
@@ -423,7 +501,6 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Reserva e investimento não são gasto: saem do "livre" e vão para "guardado".
   const ehGuardado = (e) => /reserva|invest|poupan|guardad|aplicac/.test(normalizar(e.category));
-  const temCategoriaReserva = categories.some((c) => /reserva|invest|poupan|guardad/.test(normalizar(c)));
 
   const hero = useMemo(() => {
     let entradas = 0;
@@ -461,6 +538,21 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const dias = selectedMonth === mesAtual ? diasNoMes - hoje.getDate() + 1 : selectedMonth > mesAtual ? diasNoMes : 0;
     return { entradas, pagas, comprometido, qtdComprometido, qtdPagas, guardadoMes, guardadoTotal, livre, dias, porDia: dias > 0 && livre > 0 ? livre / dias : null, saidas: pagas + comprometido };
   }, [monthEntries, visibleEntries, selectedMonth]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saldoContas = useMemo(() => saldosDasContas(debts, entries), [debts, entries]);
+  // Entradas cujo dia já chegou e que ainda não foram confirmadas.
+  const jaDeviaTerCaido = useMemo(() => {
+    const hoje = hojeISO();
+    return visibleEntries
+      .filter((e) => e.type === "receita" && (e.status || "pago") === "pendente" && e.date <= hoje)
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [visibleEntries]);
+  const proximaEntrada = useMemo(() => {
+    const hoje = hojeISO();
+    return visibleEntries
+      .filter((e) => e.type === "receita" && (e.status || "pago") === "pendente" && e.date > hoje && e.recurringGroupId)
+      .sort((a, b) => a.date.localeCompare(b.date))[0] || null;
+  }, [visibleEntries]);
 
   // "Se eu parcelar isso hoje, como ficam os próximos meses?"
   const valorForm = parseValorBR(amount);
@@ -548,22 +640,33 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     );
     if (abertas.length === 0) return false;
     const total = abertas.reduce((s, e) => s + e.amount, 0);
-    const ok = window.confirm(
-      `Pagar a fatura de ${monthLabel(mes)} do ${cartao.nome}?\n\n${formatBRL(total)} em ${abertas.length} ${abertas.length === 1 ? "compra" : "compras"}. Todas ficam como pagas.`
-    );
-    if (!ok) return false;
+    setFaturaPagar({ cartao, mes, abertas, total });
+    return true;
+  }
+
+  // Confirma o pagamento da fatura. A conta escolhida é de onde o dinheiro
+  // saiu, e é ela que perde saldo.
+  async function confirmarFatura(conta) {
+    if (!faturaPagar) return;
     try {
-      await Promise.all(abertas.map((e) => updateDoc(doc(db, "households", householdId, "lancamentos", e.id), { status: "pago" })));
-      return true;
+      await Promise.all(
+        faturaPagar.abertas.map((e) =>
+          updateDoc(doc(db, "households", householdId, "lancamentos", e.id), {
+            status: "pago",
+            pagoEm: hojeISO(),
+            pagoDe: conta || deleteField(),
+          })
+        )
+      );
+      setFaturaPagar(null);
     } catch (err) {
       console.error(err);
       setSaveError(true);
-      return false;
     }
   }
 
   async function salvarLancamento(d) {
-    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, fimRecorrencia: fimRec = "", targets = [householdId] } = d;
+    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, fimRecorrencia: fimRec = "", regraDia = null, targets = [householdId] } = d;
     const noCartao = tipo === "despesa" && cartaoId && cartoes.some((c) => c.id === cartaoId);
     const status = tipo === "despesa" ? (pago && !noCartao ? "pago" : "pendente") : "pago";
 
@@ -620,6 +723,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         // Entrada não tem "a pagar": todos os meses dela ficam como recebidos.
         const fim = fimRec && fimRec >= data.slice(0, 7) ? fimRec : "";
         const meses = mesesDaRecorrencia(data, fim);
+        // Com regra (ex.: 5º dia útil), cada mês tem a sua data. A entrada só
+        // fica como recebida quando a data chega; antes disso, "a receber".
+        const regra = tipo === "receita" && regraDia ? regraDia : null;
+        const hoje = hojeISO();
+        const dataDoMes = (i) => (regra ? dataPelaRegra(somarMeses(data.slice(0, 7), i), regra) : addMonths(data, i));
         await Promise.all(
           targets.map(async (hid) => {
             const groupId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${hid.slice(0, 4)}`;
@@ -627,11 +735,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               Array.from({ length: meses }, (_, i) =>
                 addDoc(collection(db, "households", hid, "lancamentos"), {
                   ...base,
-                  status: tipo === "receita" ? "pago" : i === 0 ? status : "pendente",
+                  status: tipo === "receita" ? (dataDoMes(i) <= hoje ? "pago" : "pendente") : i === 0 ? status : "pendente",
                   ...(fim ? { recorrenteAte: fim } : {}),
+                  ...(regra ? { regraDia: regra } : {}),
                   desc: texto.trim(),
                   amount: value,
-                  date: addMonths(data, i),
+                  date: dataDoMes(i),
                   ...faturaDoMesDe(i),
                   recurringGroupId: groupId,
                   recorrente: true,
@@ -679,6 +788,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       faturaMes: type === "despesa" && cardId ? faturaEscolhida : "",
       parcelaAtual: repeticao === "parcelada" ? parcelaAtual : 1,
       fimRecorrencia: repeticao === "fixa" ? fimRecorrencia : "",
+      regraDia: repeticao === "fixa" && type === "receita" && regraForm.tipo === "util"
+        ? { tipo: "util", n: Math.max(1, Math.min(22, parseInt(regraForm.n, 10) || 5)), sabado: regraForm.sabado !== false }
+        : null,
       targets: [householdId, ...Array.from(alsoAddTo)],
     };
     if (repeticao === "unica" && !confirmarSeRepetido(dados)) return;
@@ -691,6 +803,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setParcelaAtual(1);
     setFaturaEscolhida("");
     setFimRecorrencia("");
+    setRegraForm({ tipo: "dia", n: 5, sabado: true });
     setJaPago(false);
     setAlsoAddTo(new Set());
     setCategoriaManual(false);
@@ -744,8 +857,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const fimOk = d.repeticao === "fixa" && d.fimRecorrencia && d.fimRecorrencia >= d.date.slice(0, 7) ? d.fimRecorrencia : "";
     const prazo = fimOk ? ` até ${monthLabelLong(fimOk).toLowerCase()} (${mesesDaRecorrencia(d.date, fimOk)} meses)` : "";
     if (d.type === "receita" && d.repeticao === "fixa") {
-      return `${nome}: entrada fixa de ${valor} todo dia ${Number(d.date.slice(8))}${prazo}${contaNome ? ` na conta ${contaNome}` : ""}. Ela já aparece nos meses seguintes.`;
+      const quando = d.regraDia ? `no ${textoRegra(d.regraDia)}` : `todo dia ${Number(d.date.slice(8))}`;
+      return `${nome}: entrada fixa de ${valor} ${quando}${prazo}${contaNome ? ` na conta ${contaNome}` : ""}. Os próximos meses ficam "a receber": quando o dia chegar, toque em Já caiu.`;
     }
+    if (d.type === "receita" && d.banco === "dinheiro") return `${nome}: entrada de ${valor} em dinheiro em espécie.`;
     if (d.type === "receita" && contaNome) return `${nome}: entrada de ${valor} na conta ${contaNome}.`;
     if (d.type === "receita") return `${nome}: entrada de ${valor}, somada ao seu dinheiro do mês.`;
     if (d.repeticao === "parcelada") {
@@ -765,6 +880,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     if (cartao) {
       const fatura = d.faturaMes || faturaMesDaCompra(d.date, cartao.diaFechamento);
       return `${nome}: ${valor} na fatura de ${monthLabelLong(fatura).toLowerCase()} do cartão ${cartao.nome}. Fica a pagar até você pagar a fatura.`;
+    }
+    if (d.banco === "dinheiro" && d.repeticao === "unica") {
+      return d.jaPago
+        ? `${nome}: ${valor} pagos em dinheiro em espécie. Saiu do dinheiro que você tem na mão.`
+        : `${nome}: conta de ${valor} a pagar em dinheiro em espécie.`;
     }
     if (contaNome && d.repeticao === "unica") {
       return d.jaPago
@@ -805,12 +925,68 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   async function handleDelete(id, escopo = "este") {
     if (!householdId) return;
     const alvo = entries.find((e) => e.id === id);
+    // Apagar um adiantamento marca o mês como "sem adiantamento", senão a
+    // sincronização criaria ele de novo.
+    if (alvo?.adiantamentoDe) {
+      const grupo = entries.filter((e) => e.recurringGroupId === alvo.adiantamentoDe);
+      const cfg = configDoGrupo(grupo);
+      if (cfg) {
+        const config = { ...cfg, pulados: Array.from(new Set([...(cfg.pulados || []), alvo.adiantamentoMes])), atualizadoEm: Date.now() };
+        try {
+          await aplicarPlanoSalario(planejarSalario(alvo.adiantamentoDe, grupo, entries, config));
+          setSelectedEntry(null);
+        } catch (err) {
+          console.error(err);
+          setSaveError(true);
+        }
+        return;
+      }
+    }
     try {
       const alvos = alvo ? alvosDoEscopo(alvo, escopo) : [{ id }];
       await Promise.all(
         alvos.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id)))
       );
       setSelectedEntry(null);
+    } catch (err) {
+      console.error(err);
+      setSaveError(true);
+    }
+  }
+
+  // Liga, muda ou desliga adiantamento e descontos de uma entrada fixa que já
+  // existe. Reaproveita os meses dela: nada de criar outra entrada.
+  async function handleSalvarSalario(entry, cfg) {
+    if (!householdId || !entry.recurringGroupId) return;
+    const grupo = grupoDe(entry);
+    const config = { ...cfg, atualizadoEm: Date.now() };
+    try {
+      await aplicarPlanoSalario(planejarSalario(entry.recurringGroupId, grupo, entries, configAtiva(config) ? config : null));
+    } catch (err) {
+      console.error(err);
+      setSaveError(true);
+    }
+  }
+
+  // Muda o dia de recebimento de uma entrada fixa que já existe, deste mês
+  // em diante. Os meses que ainda não chegaram ficam "a receber".
+  async function handleMudarRegra(entry, regra, dia) {
+    if (!householdId || !entry.recurringGroupId) return;
+    const hoje = hojeISO();
+    const mesAtual = mesDeHoje();
+    const alvos = grupoDe(entry).filter((e) => e.date.slice(0, 7) >= mesAtual);
+    try {
+      const lote = writeBatch(db);
+      alvos.forEach((e) => {
+        const mes = e.date.slice(0, 7);
+        const nova = dataPelaRegra(mes, regra, dia);
+        lote.update(doc(db, "households", householdId, "lancamentos", e.id), {
+          date: nova,
+          regraDia: regra || deleteField(),
+          ...(nova > hoje ? { status: "pendente" } : {}),
+        });
+      });
+      await lote.commit();
     } catch (err) {
       console.error(err);
       setSaveError(true);
@@ -844,20 +1020,28 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const grupo = entries.filter((e) => e.recurringGroupId === entry.recurringGroupId);
     if (grupo.length === 0) return;
     const ultima = grupo.reduce((max, e) => (e.date > max.date ? e : max), grupo[0]);
+    const hoje = hojeISO();
+    const regra = ultima.type === "receita" ? ultima.regraDia : null;
+    const dataDoMes = (i) => (regra ? dataPelaRegra(somarMeses(ultima.date.slice(0, 7), i + 1), regra) : addMonths(ultima.date, i + 1));
     try {
       await Promise.all(
         Array.from({ length: RECURRING_MONTHS }, (_, i) =>
           addDoc(collection(db, "households", householdId, "lancamentos"), {
             type: ultima.type,
             category: ultima.category,
-            status: ultima.type === "receita" ? "pago" : "pendente",
+            status: ultima.type === "receita" ? (dataDoMes(i) <= hoje ? "pago" : "pendente") : "pendente",
+            ...(regra ? { regraDia: regra } : {}),
             addedBy: user.uid,
             authorName: user.displayName,
             authorPhoto: user.photoURL,
             ...(ultima.cardId ? { cardId: ultima.cardId, faturaMes: somarMeses(mesDoLancamento(ultima), i + 1) } : {}),
             desc: ultima.desc,
             amount: ultima.amount,
-            date: addMonths(ultima.date, i + 1),
+            // Salário com adiantamento: o mês novo herda o bruto e a
+            // configuração; o líquido é recalculado em seguida.
+            ...(ultima.salarioBruto != null ? { salarioBruto: ultima.salarioBruto, salario: ultima.salario } : {}),
+            ...(ultima.banco ? { banco: ultima.banco } : {}),
+            date: dataDoMes(i),
             recurringGroupId: ultima.recurringGroupId,
             recorrente: true,
           })
@@ -944,6 +1128,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     if (!householdId) return;
     const alvo = entries.find((e) => e.id === id);
     if (!alvo) return;
+    // Salário com descontos: o valor digitado é o bruto daquele mês.
+    if (alvo.salarioBruto != null && changes.amount !== undefined) {
+      const { amount: bruto, ...resto } = changes;
+      changes = { ...resto, salarioBruto: r2(bruto) };
+    }
+    // Adiantamento mudado à mão vale só para este mês.
+    if (alvo.adiantamentoDe && ((changes.amount !== undefined && r2(changes.amount) !== r2(alvo.amount)) || (changes.date && changes.date !== alvo.date))) {
+      changes = { ...changes, adiantamentoManual: true };
+    }
     if (changes.category && changes.category !== alvo.category) {
       const descricao = changes.desc || alvo.desc;
       setTimeout(() => pedirRegra(descricao, changes.category), 400);
@@ -1018,10 +1211,16 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     }
   }
 
-  async function handleTogglePaid(id, newStatus) {
+  async function handleTogglePaid(id, newStatus, pagoDe = "") {
     if (!householdId) return;
     try {
-      await updateDoc(doc(db, "households", householdId, "lancamentos", id), { status: newStatus });
+      // Guarda o dia em que foi pago ou recebido: é esse dia que mexe no
+      // saldo da conta, não a data de vencimento.
+      await updateDoc(doc(db, "households", householdId, "lancamentos", id), {
+        status: newStatus,
+        pagoEm: newStatus === "pago" ? hojeISO() : deleteField(),
+        pagoDe: newStatus === "pago" && pagoDe ? pagoDe : deleteField(),
+      });
 
       const target = entries.find((e) => e.id === id);
       if (target?.installmentGroupId) {
@@ -1220,20 +1419,29 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                 </div>
               </button>
 
-              <div className="cdc-card cdc-kpi">
+              <button
+                className="cdc-card cdc-kpi"
+                onClick={() => setSaldoAberto(true)}
+                style={{ textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit" }}
+              >
                 <div className="cdc-kpi-head">
-                  <span>Guardado</span>
-                  <span className="cdc-kpi-icon" style={{ background: "var(--teal-soft)", color: "var(--teal)" }}><PiggyBank size={17} /></span>
+                  <span>Saldo nas contas</span>
+                  <span className="cdc-kpi-icon" style={{ background: "var(--teal-soft)", color: "var(--teal)" }}><Landmark size={17} /></span>
                 </div>
-                <div className="cdc-kpi-value mono" style={{ color: "var(--teal)" }}>{hideBalance ? "R$ ••••" : formatBRL(hero.guardadoTotal)}</div>
-                {temCategoriaReserva ? (
-                  <div className="cdc-kpi-foot">{hero.guardadoMes > 0 ? `+ ${formatBRL(hero.guardadoMes)} neste mês` : "Lance na categoria Reserva para somar aqui"}</div>
-                ) : (
-                  <button onClick={() => addCategory("Reserva")} style={{ alignSelf: "flex-start", border: "none", background: "none", padding: 0, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--teal)" }}>
-                    + Criar a categoria Reserva
-                  </button>
-                )}
-              </div>
+                <div className="cdc-kpi-value mono" style={{ color: saldoContas.qtdComValor === 0 ? "var(--ink-faint)" : saldoContas.total >= 0 ? "var(--teal)" : "var(--expense)" }}>
+                  {hideBalance ? "R$ ••••" : formatBRL(saldoContas.total)}
+                </div>
+                <div className="cdc-kpi-foot">
+                  {saldoContas.contas.length === 0
+                    ? "Adicione seus bancos em Contas e cartões"
+                    : saldoContas.qtdComValor === 0
+                      ? "Toque para informar o saldo de cada conta"
+                      : saldoContas.qtdInformadas < saldoContas.contas.length
+                        ? `${saldoContas.contas.length - saldoContas.qtdInformadas} sem saldo informado · toque para ver`
+                        : `${saldoContas.contas.length} ${saldoContas.contas.length === 1 ? "conta" : "contas"} · toque para ver cada uma`}
+                  {saldoContas.totalCofrinhos > 0 && !hideBalance && ` · cofrinhos à parte: ${formatBRL(saldoContas.totalCofrinhos)}`}
+                </div>
+              </button>
 
               <div className="cdc-card cdc-kpi">
                 <div className="cdc-kpi-head">
@@ -1256,6 +1464,37 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                 </div>
               </div>
             </div>
+
+            {jaDeviaTerCaido.length > 0 && (
+              <div className="cdc-card" style={{ padding: "14px 18px", marginBottom: 14, borderColor: "rgba(31,138,99,0.4)", background: "rgba(31,138,99,0.05)" }}>
+                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>
+                  {jaDeviaTerCaido.length === 1 ? "Essa entrada já caiu?" : "Essas entradas já caíram?"}
+                </div>
+                {jaDeviaTerCaido.map((e) => (
+                  <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "6px 0", borderTop: "1px dashed var(--line)" }}>
+                    <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                      <button onClick={() => setSelectedEntry(e)} style={{ border: "none", background: "none", padding: 0, cursor: "pointer", font: "inherit", fontWeight: 600, color: "var(--ink)", textAlign: "left" }}>{e.desc}</button>
+                      <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>
+                        previsto para {formatDateShort(e.date)}{e.regraDia ? ` (${textoRegra(e.regraDia)})` : ""}{e.banco ? ` · ${infoBanco(e.banco).nome}` : ""}
+                      </div>
+                    </div>
+                    <strong className="mono" style={{ color: "var(--income)" }}>{hideBalance ? "R$ ••••" : formatBRL(e.amount)}</strong>
+                    <button className="cdc-btn-primary" onClick={() => handleTogglePaid(e.id, "pago")} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--income)" }}>
+                      <CheckCircle2 size={14} /> Já caiu
+                    </button>
+                    <button className="cdc-btn-ghost" onClick={() => setSelectedEntry(e)} style={{ fontSize: 12 }}>Caiu outro valor</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {jaDeviaTerCaido.length === 0 && proximaEntrada && proximaEntrada.date.slice(0, 7) === selectedMonth && (
+              <div style={{ fontSize: 12, color: "var(--ink-soft)", margin: "0 0 12px 2px" }}>
+                Próxima entrada: <strong style={{ color: "var(--ink)" }}>{proximaEntrada.desc}</strong> em {formatDateShort(proximaEntrada.date)}
+                {proximaEntrada.regraDia ? ` (${textoRegra(proximaEntrada.regraDia)})` : ""}, {hideBalance ? "R$ ••••" : formatBRL(proximaEntrada.amount)} a receber.
+              </div>
+            )}
+
+            <SalarioResumo entries={visibleEntries} mes={selectedMonth} esconder={hideBalance} onOpenEntry={setSelectedEntry} />
 
             <WelcomeHeader
               user={user}
@@ -1403,10 +1642,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                         }
                       }}
                     >
-                      <option value="">{type === "despesa" ? "Dinheiro ou sem banco" : "Sem banco"}</option>
-                      {bancos.length > 0 && (
+                      <option value="">Sem conta (não mexe no saldo)</option>
+                      {bancos.some((b) => b.key === "dinheiro") && (
+                        <option value="banco:dinheiro">Dinheiro em espécie</option>
+                      )}
+                      {bancos.some((b) => b.key !== "dinheiro") && (
                         <optgroup label={type === "despesa" ? "Débito ou Pix na conta" : "Conta"}>
-                          {bancos.map((b) => (<option key={b.key} value={`banco:${b.key}`}>Conta {b.nome}</option>))}
+                          {bancos.filter((b) => b.key !== "dinheiro").map((b) => (<option key={b.key} value={`banco:${b.key}`}>Conta {b.nome}</option>))}
                         </optgroup>
                       )}
                       {type === "despesa" && cartoes.length > 0 && (
@@ -1562,6 +1804,16 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                     </div>
                   )}
 
+                  {repeticao === "fixa" && type === "receita" && (
+                    <div style={{ marginTop: 12 }}>
+                      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Dia do recebimento</div>
+                      <RegraDiaCampos valor={regraForm} onChange={setRegraForm} />
+                      {regraForm.tipo !== "util" && (
+                        <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 6 }}>Entra todo mês no mesmo dia da data escolhida.</div>
+                      )}
+                    </div>
+                  )}
+
                   {repeticao === "fixa" && (() => {
                     const fimValido = fimRecorrencia && date && fimRecorrencia >= date.slice(0, 7);
                     const qtd = fimValido ? mesesDaRecorrencia(date, fimRecorrencia) : null;
@@ -1589,9 +1841,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                           {fimRecorrencia && !fimValido
                             ? "O último mês precisa ser igual ou depois do mês da data."
                             : fimValido
-                              ? `${type === "receita" ? "Entra" : "Vence"} todo dia ${dia}, de ${monthLabel(date.slice(0, 7))} até ${monthLabel(fimRecorrencia)}: ${qtd} ${qtd === 1 ? "lançamento" : "lançamentos"} de ${formatBRL(valorForm || 0)}, total ${formatBRL((valorForm || 0) * qtd)}.`
+                              ? `${type === "receita" ? "Entra" : "Vence"} ${type === "receita" && regraForm.tipo === "util" ? `no ${regraForm.n}º dia útil` : `todo dia ${dia}`}, de ${monthLabel(date.slice(0, 7))} até ${monthLabel(fimRecorrencia)}: ${qtd} ${qtd === 1 ? "lançamento" : "lançamentos"} de ${formatBRL(valorForm || 0)}, total ${formatBRL((valorForm || 0) * qtd)}.`
                               : type === "receita"
-                                ? `Entra todo dia ${dia || "da data"}, a partir da data escolhida, e aparece nos meses seguintes. Use para salário, aluguel recebido e outras entradas de todo mês.`
+                                ? `Entra ${regraForm.tipo === "util" ? `no ${regraForm.n}º dia útil` : `todo dia ${dia || "da data"}`} a partir do mês da data e aparece nos meses seguintes como a receber. Quando o dia chegar, o app pergunta se caiu: é só tocar em Já caiu.`
                                 : "Entra sozinha todo mês a partir da data escolhida, sem valor total fechado. Quando parar de pagar, abra o lançamento e encerre."}
                         </div>
                       </div>
@@ -1722,7 +1974,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                 })()}
               </div>
 
-              <div style={{ position: "relative", marginBottom: 12 }}>
+              {!termoBusca && <SalarioResumo entries={visibleEntries} mes={selectedMonth} onOpenEntry={setSelectedEntry} />}
+
+              <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+              <div style={{ position: "relative", flex: "1 1 240px" }}>
                 <Search
                   size={15}
                   style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "var(--ink-soft)", pointerEvents: "none" }}
@@ -1743,6 +1998,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                     <X size={14} />
                   </button>
                 )}
+              </div>
+                <button
+                  className="cdc-btn-ghost"
+                  onClick={() => setDevoAberto(true)}
+                  title="Ver quanto falta pagar até uma data"
+                  style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+                >
+                  <CalendarDays size={14} /> Quanto devo até…
+                </button>
               </div>
 
 
@@ -1884,6 +2148,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                           <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", overflow: "hidden" }}>
                             {pending && <span className="cdc-status-dot" style={{ background: "var(--expense)", flex: "0 0 auto" }} title="Pendente" />}
                             <span style={{ overflow: "hidden", textOverflow: "ellipsis", fontWeight: 500 }}>{e.desc}</span>
+                            {e.type === "receita" && (e.status || "pago") === "pendente" && (
+                              <span className="cdc-badge" style={{ flex: "0 0 auto", color: "var(--income)" }} title="Entrada prevista, ainda não caiu">a receber</span>
+                            )}
                             {e.installmentGroupId && (
                               <span className="cdc-badge" style={{ flex: "0 0 auto" }}>{e.installmentIndex}/{e.installmentTotal}</span>
                             )}
@@ -1963,6 +2230,37 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         </nav>
       </div>
 
+      {faturaPagar && (
+        <PagarDialog
+          titulo={`Pagar a fatura ${faturaPagar.cartao.nome}`}
+          descricao={`Fatura de ${monthLabel(faturaPagar.mes)}: ${faturaPagar.abertas.length} ${faturaPagar.abertas.length === 1 ? "compra" : "compras"}, todas ficam pagas.`}
+          total={faturaPagar.total}
+          contas={bancos}
+          sugestao={bancos.some((b) => b.key === bancoDoCartao(faturaPagar.cartao)) ? bancoDoCartao(faturaPagar.cartao) : ""}
+          onConfirm={confirmarFatura}
+          onClose={() => setFaturaPagar(null)}
+        />
+      )}
+
+      {saldoAberto && (
+        <SaldoContasDialog
+          householdId={householdId}
+          user={user}
+          debts={debts}
+          entries={entries}
+          onClose={() => setSaldoAberto(false)}
+        />
+      )}
+
+      {devoAberto && (
+        <DevoAteData
+          entries={visibleEntries}
+          cartoes={cartoes}
+          mesSelecionado={selectedMonth}
+          onClose={() => setDevoAberto(false)}
+        />
+      )}
+
       {importAberto && (
         <ImportDialog
           categories={categories}
@@ -1988,6 +2286,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           onUpdate={handleUpdate}
           onEndRecurring={handleEndRecurring}
           onExtendRecurring={handleExtendRecurring}
+          onSalvarSalario={handleSalvarSalario}
+          contas={bancos}
+          onMudarRegra={handleMudarRegra}
           onConvertToFixed={handleConvertToFixed}
         />
       )}

@@ -4,6 +4,12 @@ import { db, auth } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
 import { formatBRL, formatDateFull, monthLabelLong, monthLabel } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
+import SalarioConfig from "./SalarioConfig";
+import { configDoGrupo, configAtiva, brutoDe } from "../lib/salario";
+import { somarMeses } from "../lib/fatura";
+import RegraDiaCampos from "./RegraDiaCampos";
+import { EscolherConta } from "./PagarDialog";
+import { textoRegra } from "../lib/diasUteis";
 
 const SCOPES = [
   ["este", "Só este mês"],
@@ -40,7 +46,7 @@ function ScopePicker({ value, onChange, label }) {
   );
 }
 
-export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed }) {
+export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed, onSalvarSalario, onMudarRegra, contas = [] }) {
   const [shareState, setShareState] = useState("idle"); // idle | busy | copied | error
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -49,6 +55,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   const [deleteScope, setDeleteScope] = useState("este");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [working, setWorking] = useState(false);
+  const [configurando, setConfigurando] = useState(false);
+  const [regraEdit, setRegraEdit] = useState(null); // { tipo, n, sabado, dia }
+  // Ao marcar como pago: de qual conta saiu o dinheiro.
+  const [pagando, setPagando] = useState(null); // { conta }
 
   if (!entry) return null;
 
@@ -80,6 +90,11 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   // Recorrência com prazo: já tem o último mês definido, não precisa estender.
   const fixaAte = fixa ? fixa.map((e) => e.recorrenteAte).find(Boolean) || null : null;
   const entradaFixa = Boolean(fixa) && entry.type === "receita";
+  // Salário com adiantamento ou descontos: o valor do lançamento é o líquido.
+  const cfgSalario = entradaFixa ? configDoGrupo(fixa) : null;
+  const temSalario = entry.salarioBruto != null;
+  const adiantamento = Boolean(entry.adiantamentoDe);
+  const mesEntry = entry.date.slice(0, 7);
 
   const debt = entry.debtId ? debts.find((d) => d.id === entry.debtId) : null;
   const debtPaid = debt
@@ -102,7 +117,8 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
       // Na parcelada a numeração fica fora do campo, senão o usuário teria
       // que reescrever o "(2/6)" na mão.
       desc: group ? entry.desc.replace(/\s*\(\d+\/\d+\)$/, "") : entry.desc,
-      amount: String(entry.amount).replace(".", ","),
+      // No salário com descontos, o valor editado é o bruto daquele mês.
+      amount: String(temSalario ? entry.salarioBruto : entry.amount).replace(".", ","),
       category: entry.category,
       date: entry.date,
       type: entry.type,
@@ -245,7 +261,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
               <div style={{ display: "flex", gap: 10 }}>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>Valor</div>
+                  <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 }}>{temSalario ? "Salário bruto" : adiantamento ? "Valor do adiantamento" : "Valor"}</div>
                   <input
                     className="cdc-field mono"
                     type="text"
@@ -319,6 +335,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               </div>
             </div>
 
+            {(temSalario || adiantamento) && (
+              <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 12, lineHeight: 1.5 }}>
+                {temSalario
+                  ? "Informe o bruto. O adiantamento e os descontos saem sozinhos e o líquido é recalculado. Em \"Só este mês\", os outros meses não mudam."
+                  : `Muda só o adiantamento deste mês. O desconto no salário de ${monthLabel(somarMeses(entry.adiantamentoMes || mesEntry, 1))} acompanha o novo valor.`}
+              </div>
+            )}
+
             {emGrupo && (
               <>
                 <ScopePicker
@@ -376,13 +400,45 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               <div style={{ border: `1px solid ${isPaid ? "rgba(31,138,99,0.35)" : "rgba(192,71,46,0.35)"}`, background: isPaid ? "rgba(31,138,99,0.07)" : "rgba(192,71,46,0.06)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
                 <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 8 }}>SITUAÇÃO</div>
                 <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
-                  <button type="button" onClick={() => !isPaid && onTogglePaid(entry.id, "pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isPaid) return;
+                      // Compra no cartão é paga pela fatura; o resto pergunta a conta.
+                      if (entry.cardId || contas.length === 0) onTogglePaid(entry.id, "pago");
+                      else setPagando({ conta: contas.some((b) => b.key === entry.banco) ? entry.banco : "" });
+                    }}
+                    className={isPaid ? "ativo entrada" : ""}
+                    style={{ flex: 1 }}
+                  >
                     <CheckCircle2 size={15} /> Pago
                   </button>
                   <button type="button" onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
                     <Clock size={15} /> A pagar
                   </button>
                 </div>
+                {pagando && !isPaid && (
+                  <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 10, marginBottom: 10 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Pago com dinheiro de qual conta?</div>
+                    <EscolherConta contas={contas} valor={pagando.conta} onChange={(conta) => setPagando({ conta })} />
+                    <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onTogglePaid(entry.id, "pago", pagando.conta);
+                          setPagando(null);
+                        }}
+                        style={{ flex: 1, padding: "8px 12px", border: "none", background: "var(--income)", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+                      >
+                        Confirmar pagamento
+                      </button>
+                      <button type="button" onClick={() => setPagando(null)} style={{ padding: "8px 12px", border: "1px solid var(--line)", background: "#fff", fontSize: 13, cursor: "pointer" }}>
+                        Cancelar
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 6 }}>O valor sai do saldo dessa conta hoje. Sem conta, não mexe no saldo.</div>
+                  </div>
+                )}
                 <div style={{ fontSize: 13, lineHeight: 1.5, color: "var(--ink)" }}>
                   {(() => {
                     const cartao = entry.cardId ? (cartoes || []).find((c) => c.id === entry.cardId) : null;
@@ -390,7 +446,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     if (isPaid) {
                       return cartao
                         ? `Pago. Essa compra estava na fatura${fatura} do cartão ${cartao.nome} e a fatura já foi paga.`
-                        : "Pago. Esse dinheiro já saiu e entra nos gastos do mês.";
+                        : `Pago${entry.pagoDe ? ` com dinheiro da conta ${(contas.find((b) => b.key === entry.pagoDe) || { nome: entry.pagoDe }).nome}` : ""}. Esse dinheiro já saiu e entra nos gastos do mês.`;
                     }
                     return cartao
                       ? `Ainda não pago. Vai na fatura${fatura} do cartão ${cartao.nome} e fica em "A pagar no mês" até você pagar a fatura.`
@@ -399,8 +455,77 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                 </div>
               </div>
             ) : (
-              <div style={{ border: "1px solid rgba(31,138,99,0.35)", background: "rgba(31,138,99,0.07)", borderRadius: 12, padding: 14, marginBottom: 16, fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}>
-                <CheckCircle2 size={16} color="var(--income)" /> Entrada. Esse valor somou no seu dinheiro do mês.
+              <div style={{ border: `1px solid ${isPaid ? "rgba(31,138,99,0.35)" : "rgba(201,162,39,0.45)"}`, background: isPaid ? "rgba(31,138,99,0.07)" : "rgba(201,162,39,0.08)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 8 }}>SITUAÇÃO</div>
+                <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
+                  <button type="button" onClick={() => !isPaid && onTogglePaid(entry.id, "pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
+                    <CheckCircle2 size={15} /> {isPaid ? "Recebido" : "Já caiu"}
+                  </button>
+                  <button type="button" onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo" : ""} style={{ flex: 1 }}>
+                    <Clock size={15} /> A receber
+                  </button>
+                </div>
+                <div style={{ fontSize: 13, lineHeight: 1.5, display: "flex", gap: 8 }}>
+                  <CheckCircle2 size={16} color={isPaid ? "var(--income)" : "var(--ink-faint)"} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>
+                    {!isPaid
+                      ? `Ainda não caiu. Previsto para ${formatDateFull(entry.date)}${entry.regraDia ? ` (${textoRegra(entry.regraDia)})` : ""}. Conta no mês, mas só entra no saldo da conta quando você tocar em Já caiu. Se caiu outro valor, edite o lançamento.`
+                      : adiantamento
+                        ? `Parte do salário recebida adiantada. Entra no dinheiro deste mês e sai do salário de ${monthLabel(somarMeses(entry.adiantamentoMes || mesEntry, 1))}, por isso não conta duas vezes.`
+                        : temSalario
+                          ? "Salário líquido: o que realmente caiu na conta neste mês."
+                          : "Entrada. Esse valor somou no seu dinheiro do mês."}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {temSalario && (
+              <div style={{ border: "1px solid var(--line)", padding: 14, marginBottom: 16, background: "rgba(255,255,255,0.5)" }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 8 }}>SALÁRIO DE {monthLabel(mesEntry).toUpperCase()}</div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                  <span>Salário bruto</span>
+                  <span className="mono" style={{ fontWeight: 600 }}>{formatBRL(entry.salarioBruto)}</span>
+                </div>
+                {entry.salarioDescontos?.adiantamento > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                    <span>Adiantamento de {monthLabel(entry.salarioDescontos.adiantamentoMes)}</span>
+                    <span className="mono" style={{ fontWeight: 600, color: "var(--expense)" }}>−{formatBRL(entry.salarioDescontos.adiantamento)}</span>
+                  </div>
+                )}
+                {(entry.salarioDescontos?.outros || []).map((d, i) => (
+                  <div key={i} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                    <span>{d.nome}</span>
+                    <span className="mono" style={{ fontWeight: 600, color: "var(--expense)" }}>−{formatBRL(d.valor)}</span>
+                  </div>
+                ))}
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, borderTop: "1px solid var(--line)", paddingTop: 6, marginTop: 4 }}>
+                  <span style={{ fontWeight: 600 }}>Líquido que cai na conta</span>
+                  <span className="mono" style={{ fontWeight: 700, color: entry.amount >= 0 ? "var(--income)" : "var(--expense)" }}>{formatBRL(entry.amount)}</span>
+                </div>
+                {entry.amount < 0 && (
+                  <div style={{ marginTop: 6, fontSize: 11, color: "var(--expense)" }}>Os descontos passam do salário bruto deste mês.</div>
+                )}
+              </div>
+            )}
+
+            {adiantamento && (
+              <div style={{ border: "1px solid var(--line)", padding: 14, marginBottom: 16, background: "rgba(255,255,255,0.5)", fontSize: 13, lineHeight: 1.5 }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 6 }}>ADIANTAMENTO DO SALÁRIO</div>
+                {entry.adiantamentoManual ? (
+                  <>
+                    Valor ajustado só neste mês. Os outros meses seguem a configuração do salário.
+                    <button
+                      onClick={() => onUpdate(entry.id, { adiantamentoManual: false })}
+                      className="cdc-btn"
+                      style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                    >
+                      <Repeat size={13} /> Voltar ao valor automático
+                    </button>
+                  </>
+                ) : (
+                  "Valor calculado pela configuração do salário. Edite o lançamento para mudar só este mês."
+                )}
               </div>
             )}
 
@@ -460,14 +585,57 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <Repeat size={13} /> {entradaFixa ? "ENTRADA FIXA" : "DESPESA FIXA"}, TODO MÊS{fixaAte ? ` ATÉ ${monthLabel(fixaAte).toUpperCase()}` : ""}
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                  <span>Valor por mês</span>
-                  <span className="mono" style={{ fontWeight: 600 }}>{formatBRL(entry.amount)}</span>
+                  <span>{temSalario ? "Salário bruto por mês" : "Valor por mês"}</span>
+                  <span className="mono" style={{ fontWeight: 600 }}>{formatBRL(temSalario ? entry.salarioBruto : entry.amount)}</span>
                 </div>
                 {entradaFixa ? (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                    <span>Dia de recebimento</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>todo dia {Number(entry.date.slice(8))}</span>
-                  </div>
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 4 }}>
+                      <span>Dia de recebimento</span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className="mono" style={{ fontWeight: 600 }}>{textoRegra(entry.regraDia, entry.date.slice(8))}</span>
+                        {onMudarRegra && !regraEdit && (
+                          <button
+                            type="button"
+                            onClick={() => setRegraEdit({ tipo: entry.regraDia ? "util" : "dia", n: entry.regraDia?.n || 5, sabado: entry.regraDia ? entry.regraDia.sabado !== false : true, dia: Number(entry.date.slice(8)) })}
+                            style={{ border: "none", background: "none", padding: 0, fontSize: 12, fontWeight: 600, color: "var(--teal)", cursor: "pointer" }}
+                          >
+                            Mudar
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                    {regraEdit && (
+                      <div style={{ border: "1px dashed var(--line)", padding: 10, margin: "6px 0 10px" }}>
+                        <RegraDiaCampos valor={regraEdit} onChange={setRegraEdit} mostrarDia />
+                        <div style={{ fontSize: 11, color: "var(--ink-soft)", margin: "8px 0", lineHeight: 1.5 }}>
+                          Vale deste mês em diante. Os meses que ainda não chegaram ficam a receber. Os meses passados não mudam.
+                        </div>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button
+                            type="button"
+                            disabled={working}
+                            onClick={async () => {
+                              const dia = Math.max(1, Math.min(31, parseInt(regraEdit.dia, 10) || 1));
+                              const regra = regraEdit.tipo === "util"
+                                ? { tipo: "util", n: Math.max(1, Math.min(22, parseInt(regraEdit.n, 10) || 5)), sabado: regraEdit.sabado !== false }
+                                : null;
+                              setWorking(true);
+                              await onMudarRegra(entry, regra, dia);
+                              setWorking(false);
+                              setRegraEdit(null);
+                            }}
+                            style={{ flex: 1, padding: "8px 12px", border: "none", background: "var(--ink)", color: "var(--paper)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                          >
+                            {working ? "Salvando..." : "Salvar dia"}
+                          </button>
+                          <button type="button" onClick={() => setRegraEdit(null)} style={{ padding: "8px 12px", border: "1px solid var(--line)", background: "#fff", fontSize: 12, cursor: "pointer" }}>
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
                     <span>Meses já pagos</span>
@@ -506,7 +674,46 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   >
                     <CircleSlash size={13} /> Encerrar daqui em diante
                   </button>
+                  {entradaFixa && onSalvarSalario && !configurando && (
+                    <button
+                      onClick={() => setConfigurando(true)}
+                      className="cdc-btn"
+                      style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                    >
+                      <Pencil size={13} /> {configAtiva(cfgSalario) ? "Adiantamento e descontos" : "Tem adiantamento?"}
+                    </button>
+                  )}
                 </div>
+
+                {entradaFixa && !configurando && configAtiva(cfgSalario) && (
+                  <div style={{ marginTop: 10, fontSize: 11, color: "var(--ink-soft)", lineHeight: 1.6 }}>
+                    {cfgSalario.adiantamento?.ativo && (
+                      <div>
+                        Adiantamento todo dia {cfgSalario.adiantamento.dia}:{" "}
+                        {cfgSalario.adiantamento.tipo === "pct" ? `${String(cfgSalario.adiantamento.valor).replace(".", ",")}% do salário` : formatBRL(cfgSalario.adiantamento.valor)}
+                        , desde {monthLabel(cfgSalario.adiantamento.inicio)}
+                      </div>
+                    )}
+                    {(cfgSalario.descontos || []).map((d) => (
+                      <div key={d.id}>
+                        Desconto {d.nome}: {formatBRL(d.valor)} de {monthLabel(d.inicio)}{d.fim ? ` até ${monthLabel(d.fim)}` : " sem fim"}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {configurando && (
+                  <SalarioConfig
+                    config={cfgSalario}
+                    mesSalario={mesEntry}
+                    bruto={brutoDe(entry)}
+                    onCancel={() => setConfigurando(false)}
+                    onSave={async (cfg) => {
+                      await onSalvarSalario(entry, cfg);
+                      setConfigurando(false);
+                    }}
+                  />
+                )}
               </div>
             )}
 
@@ -587,7 +794,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                 <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 12, lineHeight: 1.5 }}>
                   {emGrupo
                     ? `Vai apagar ${quantosNoEscopo(deleteScope)} de ${tamanhoGrupo} ${group ? "parcelas" : "meses"}. Não dá para desfazer.`
-                    : "Esse lançamento vai sair do extrato. Não dá para desfazer."}
+                    : adiantamento
+                      ? `O adiantamento deste mês sai e o salário de ${monthLabel(somarMeses(entry.adiantamentoMes || mesEntry, 1))} volta a vir sem esse desconto. Os outros meses continuam.`
+                      : "Esse lançamento vai sair do extrato. Não dá para desfazer."}
                 </div>
 
                 <div style={{ display: "flex", gap: 8 }}>
