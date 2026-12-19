@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2, LayoutDashboard, PlusCircle, CreditCard, ListChecks, ChevronLeft, ChevronRight, Menu, Wallet, Clock, Tag, CalendarDays, CheckCircle, Lock, PiggyBank, Upload } from "lucide-react";
+import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2, LayoutDashboard, PlusCircle, CreditCard, ListChecks, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Menu, Wallet, Clock, Tag, CalendarDays, CheckCircle, Lock, PiggyBank, Upload } from "lucide-react";
 import { db, watchAuthState, signInWithGoogle } from "./firebase";
 import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import BancosSection from "./components/BancosSection";
 import { bancosEmUso, bancoDoLancamento, bancoDoCartao, infoBanco } from "./lib/bancos";
-import { faturaMesDaCompra, faturaPrevista, somarMeses, mesDoLancamento, diferencaMeses, mesDeHoje } from "./lib/fatura";
+import { faturaMesDaCompra, faturaPrevista, somarMeses, mesDoLancamento, diferencaMeses, mesDeHoje, vencimentoDaFatura } from "./lib/fatura";
+import BancoLogo from "./components/BancoLogo";
 import CompareView from "./components/CompareView";
 import TransactionModal from "./components/TransactionModal";
 import PendingSummary from "./components/PendingSummary";
@@ -51,6 +52,16 @@ function saudacao() {
 
 // Quantos meses de uma despesa fixa são lançados de uma vez.
 const RECURRING_MONTHS = 12;
+// Limite de meses para uma recorrência com prazo (10 anos).
+const MAX_RECURRING_MONTHS = 120;
+
+// Quantos lançamentos uma recorrência gera: até o mês final, quando existe,
+// ou os 12 meses de sempre, quando não tem data para acabar.
+function mesesDaRecorrencia(dataISO, fim) {
+  if (!fim || !dataISO) return RECURRING_MONTHS;
+  const n = diferencaMeses(dataISO.slice(0, 7), fim) + 1;
+  return Math.max(1, Math.min(MAX_RECURRING_MONTHS, n));
+}
 
 
 function LoginScreen() {
@@ -188,6 +199,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [parcelaAtual, setParcelaAtual] = useState(1);
   // Fatura escolhida à mão. Vazio quer dizer "a que o app calcular".
   const [faturaEscolhida, setFaturaEscolhida] = useState("");
+  // Último mês de uma recorrência com prazo (AAAA-MM). Vazio: sem data para acabar.
+  const [fimRecorrencia, setFimRecorrencia] = useState("");
   // Um lançamento novo entra como "a pagar": marcar como pago é a exceção.
   const [jaPago, setJaPago] = useState(false);
   const [showNewCategory, setShowNewCategory] = useState(false);
@@ -305,16 +318,30 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Com busca ativa procuramos em todos os meses, senão o filtro esconderia
   // justamente o que a pessoa está tentando achar.
-  const termoBusca = busca.trim().toLowerCase();
+  const termoBusca = normalizar(busca);
+  // Texto pesquisável: descrição, categoria, pessoa e também a forma de
+  // pagamento (nome do cartão, banco, crédito, débito, empréstimo, cofrinho).
+  // Sem acento, para "itau" achar "Itaú".
+  const textoBusca = (e) => {
+    const cartao = e.cardId ? debts.find((d) => d.id === e.cardId) : null;
+    const bancoKey = bancoDoLancamento(e, debts);
+    const forma = cartao
+      ? `cartao credito ${cartao.nome}`
+      : e.emprestimoId
+        ? "emprestimo"
+        : e.cofrinhoId
+          ? "cofrinho"
+          : bancoKey
+            ? "conta debito pix"
+            : "dinheiro";
+    return normalizar(`${e.desc} ${e.category} ${e.authorName || ""} ${forma} ${bancoKey ? `${bancoKey} ${infoBanco(bancoKey).nome}` : ""}`);
+  };
   const listaExtrato = useMemo(() => {
     if (!termoBusca) return monthEntries;
     return visibleEntries
-      .filter((e) => {
-        const alvo = `${e.desc} ${e.category} ${e.authorName || ""}`.toLowerCase();
-        return alvo.includes(termoBusca);
-      })
+      .filter((e) => textoBusca(e).includes(termoBusca))
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [termoBusca, monthEntries, visibleEntries]);
+  }, [termoBusca, monthEntries, visibleEntries, debts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const contagemStatus = useMemo(() => {
     let pendentes = 0;
@@ -335,6 +362,35 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     }
     return listaExtrato;
   }, [listaExtrato, statusFiltro]);
+
+  // No extrato do mês, as compras de cada cartão aparecem juntas como uma fatura.
+  const [faturasAbertas, setFaturasAbertas] = useState(() => new Set());
+  const itensExtrato = useMemo(() => {
+    if (termoBusca) return listaFinal.map((e) => ({ tipo: "lanc", id: e.id, e }));
+    const faturas = [];
+    const resto = [];
+    const porCartao = {};
+    listaFinal.forEach((e) => {
+      const cartao = e.type === "despesa" && e.cardId ? cartoes.find((c) => c.id === e.cardId) : null;
+      if (!cartao) {
+        resto.push({ tipo: "lanc", id: e.id, e });
+        return;
+      }
+      if (!porCartao[cartao.id]) {
+        porCartao[cartao.id] = { tipo: "fatura", id: `fatura-${cartao.id}`, cartao, mes: selectedMonth, compras: [] };
+        faturas.push(porCartao[cartao.id]);
+      }
+      porCartao[cartao.id].compras.push(e);
+    });
+    faturas.forEach((f) => {
+      const todas = visibleEntries.filter((e) => e.cardId === f.cartao.id && e.type === "despesa" && mesDoLancamento(e) === f.mes);
+      f.total = todas.reduce((s, e) => s + e.amount, 0);
+      f.aPagar = todas.filter((e) => (e.status || "pago") === "pendente").reduce((s, e) => s + e.amount, 0);
+      f.vence = vencimentoDaFatura(f.mes, f.cartao);
+      f.compras.sort((a, b) => b.date.localeCompare(a.date));
+    });
+    return [...faturas, ...resto];
+  }, [termoBusca, listaFinal, cartoes, selectedMonth, visibleEntries]);
 
   const totalListaFinal = useMemo(
     () => listaFinal.reduce((s, e) => s + (e.type === "receita" ? e.amount : -e.amount), 0),
@@ -374,6 +430,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     let pagas = 0;
     let comprometido = 0;
     let qtdComprometido = 0;
+    let qtdPagas = 0;
     let guardadoMes = 0;
     monthEntries.forEach((e) => {
       if (e.type === "receita") {
@@ -389,6 +446,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         qtdComprometido += 1;
       } else {
         pagas += e.amount;
+        qtdPagas += 1;
       }
     });
     const guardadoTotal = visibleEntries
@@ -401,7 +459,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const [y, m] = selectedMonth.split("-").map(Number);
     const diasNoMes = new Date(y, m, 0).getDate();
     const dias = selectedMonth === mesAtual ? diasNoMes - hoje.getDate() + 1 : selectedMonth > mesAtual ? diasNoMes : 0;
-    return { entradas, pagas, comprometido, qtdComprometido, guardadoMes, guardadoTotal, livre, dias, porDia: dias > 0 && livre > 0 ? livre / dias : null, saidas: pagas + comprometido };
+    return { entradas, pagas, comprometido, qtdComprometido, qtdPagas, guardadoMes, guardadoTotal, livre, dias, porDia: dias > 0 && livre > 0 ? livre / dias : null, saidas: pagas + comprometido };
   }, [monthEntries, visibleEntries, selectedMonth]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // "Se eu parcelar isso hoje, como ficam os próximos meses?"
@@ -482,9 +540,32 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     if (window.confirm(`Usar sempre a categoria "${categoria}" quando aparecer "${nome}"?`)) saveRule(chave, categoria);
   }
 
+  // Pagar a fatura: todas as compras do cartão naquele mês ficam pagas de uma vez.
+  async function pagarFatura(cartao, mes) {
+    if (!householdId || !cartao) return false;
+    const abertas = entries.filter(
+      (e) => e.cardId === cartao.id && e.type === "despesa" && mesDoLancamento(e) === mes && (e.status || "pago") === "pendente"
+    );
+    if (abertas.length === 0) return false;
+    const total = abertas.reduce((s, e) => s + e.amount, 0);
+    const ok = window.confirm(
+      `Pagar a fatura de ${monthLabel(mes)} do ${cartao.nome}?\n\n${formatBRL(total)} em ${abertas.length} ${abertas.length === 1 ? "compra" : "compras"}. Todas ficam como pagas.`
+    );
+    if (!ok) return false;
+    try {
+      await Promise.all(abertas.map((e) => updateDoc(doc(db, "households", householdId, "lancamentos", e.id), { status: "pago" })));
+      return true;
+    } catch (err) {
+      console.error(err);
+      setSaveError(true);
+      return false;
+    }
+  }
+
   async function salvarLancamento(d) {
-    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, targets = [householdId] } = d;
-    const status = tipo === "despesa" ? (pago ? "pago" : "pendente") : "pago";
+    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, fimRecorrencia: fimRec = "", targets = [householdId] } = d;
+    const noCartao = tipo === "despesa" && cartaoId && cartoes.some((c) => c.id === cartaoId);
+    const status = tipo === "despesa" ? (pago && !noCartao ? "pago" : "pendente") : "pago";
 
     const base = {
       type: tipo,
@@ -533,16 +614,21 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         );
       } else if (rep === "fixa") {
-        // Despesa fixa não tem total fechado: lançamos os próximos meses e,
-        // quando estiver acabando, o app avisa para estender.
+        // Fixa sem prazo não tem total fechado: lançamos os próximos meses e,
+        // quando estiver acabando, o app avisa para estender. Com prazo, entram
+        // todos os meses até o último escolhido.
+        // Entrada não tem "a pagar": todos os meses dela ficam como recebidos.
+        const fim = fimRec && fimRec >= data.slice(0, 7) ? fimRec : "";
+        const meses = mesesDaRecorrencia(data, fim);
         await Promise.all(
           targets.map(async (hid) => {
             const groupId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${hid.slice(0, 4)}`;
             await Promise.all(
-              Array.from({ length: RECURRING_MONTHS }, (_, i) =>
+              Array.from({ length: meses }, (_, i) =>
                 addDoc(collection(db, "households", hid, "lancamentos"), {
                   ...base,
-                  status: i === 0 ? status : "pendente",
+                  status: tipo === "receita" ? "pago" : i === 0 ? status : "pendente",
+                  ...(fim ? { recorrenteAte: fim } : {}),
                   desc: texto.trim(),
                   amount: value,
                   date: addMonths(data, i),
@@ -592,6 +678,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       banco: contaBanco,
       faturaMes: type === "despesa" && cardId ? faturaEscolhida : "",
       parcelaAtual: repeticao === "parcelada" ? parcelaAtual : 1,
+      fimRecorrencia: repeticao === "fixa" ? fimRecorrencia : "",
       targets: [householdId, ...Array.from(alsoAddTo)],
     };
     if (repeticao === "unica" && !confirmarSeRepetido(dados)) return;
@@ -603,6 +690,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setNumParcelas(2);
     setParcelaAtual(1);
     setFaturaEscolhida("");
+    setFimRecorrencia("");
     setJaPago(false);
     setAlsoAddTo(new Set());
     setCategoriaManual(false);
@@ -653,6 +741,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const contaNome = !cartao && d.banco ? infoBanco(d.banco).nome : null;
     if (d.type === "receita" && cofrinho) return `${nome}: ${valor} resgatados do cofrinho ${cofrinho.nome}.`;
     if (cofrinho) return `${nome}: ${valor} guardados no cofrinho ${cofrinho.nome}${contaNome ? ` do ${contaNome}` : ""}.`;
+    const fimOk = d.repeticao === "fixa" && d.fimRecorrencia && d.fimRecorrencia >= d.date.slice(0, 7) ? d.fimRecorrencia : "";
+    const prazo = fimOk ? ` até ${monthLabelLong(fimOk).toLowerCase()} (${mesesDaRecorrencia(d.date, fimOk)} meses)` : "";
+    if (d.type === "receita" && d.repeticao === "fixa") {
+      return `${nome}: entrada fixa de ${valor} todo dia ${Number(d.date.slice(8))}${prazo}${contaNome ? ` na conta ${contaNome}` : ""}. Ela já aparece nos meses seguintes.`;
+    }
     if (d.type === "receita" && contaNome) return `${nome}: entrada de ${valor} na conta ${contaNome}.`;
     if (d.type === "receita") return `${nome}: entrada de ${valor}, somada ao seu dinheiro do mês.`;
     if (d.repeticao === "parcelada") {
@@ -663,10 +756,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         const fat = cartao ? `, a primeira na fatura de ${monthLabelLong(d.faturaMes || d.date.slice(0, 7)).toLowerCase()}` : "";
         return `${nome}: parcelas ${pa} a ${n} de ${valor}${onde}${fat}. As anteriores ficam fora, porque já foram pagas.`;
       }
+      if (cartao) return `${nome}: ${n} parcelas de ${valor}${onde}. Cada uma entra na fatura do seu mês e sai quando você pagar a fatura.`;
       return `${nome}: ${n} parcelas de ${valor}${onde}. ${d.jaPago ? "A primeira já está paga e as outras" : "Todas"} ficam a pagar, uma em cada mês.`;
     }
     if (d.repeticao === "fixa") {
-      return `${nome}: conta fixa de ${valor} todo mês. ${d.jaPago ? "A deste mês já está paga." : "A deste mês ficou a pagar."}`;
+      return `${nome}: conta fixa de ${valor} todo mês${prazo}. ${d.jaPago ? "A deste mês já está paga." : "A deste mês ficou a pagar."}`;
     }
     if (cartao) {
       const fatura = d.faturaMes || faturaMesDaCompra(d.date, cartao.diaFechamento);
@@ -679,7 +773,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     }
     return d.jaPago
       ? `${nome}: gasto de ${valor} já pago. Saiu do seu livre para gastar.`
-      : `${nome}: conta de ${valor} a pagar. Fica no Comprometido até você marcar como paga.`;
+      : `${nome}: conta de ${valor} a pagar. Fica em "A pagar no mês" até você marcar como paga.`;
   }
 
   async function salvarRapido(r) {
@@ -701,6 +795,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setRepeticao(r.repeticao);
     setNumParcelas(r.numParcelas);
     setParcelaAtual(r.parcelaAtual || 1);
+    setFimRecorrencia("");
     setJaPago(r.jaPago);
     setCardId(r.cardId || "");
     setContaBanco(r.banco || "");
@@ -755,7 +850,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           addDoc(collection(db, "households", householdId, "lancamentos"), {
             type: ultima.type,
             category: ultima.category,
-            status: "pendente",
+            status: ultima.type === "receita" ? "pago" : "pendente",
             addedBy: user.uid,
             authorName: user.displayName,
             authorPhoto: user.photoURL,
@@ -956,7 +1051,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   const consultando = Boolean(sharedOpenId && sharedHouseholds.some((h) => h.id === sharedOpenId));
   const abaAtual = ABAS.find((a) => a.key === aba) || ABAS[0];
-  const navItems = ABAS.map((a) => ({ ...a, badge: a.key === "extrato" && pendentesDoMes > 0 ? pendentesDoMes : null }));
+  const navItems = ABAS.map((a) => ({ ...a, badge: a.key === "extrato" && pendentesDoMes > 0 ? pendentesDoMes : null, badgeTitle: a.key === "extrato" ? `${pendentesDoMes} ${pendentesDoMes === 1 ? "despesa pendente" : "despesas pendentes"} no mês (as pagas não entram nesta contagem)` : undefined }));
   const primeiroNome = (user.displayName || "").trim().split(" ")[0];
   const iMes = availableMonths.indexOf(selectedMonth);
 
@@ -1116,12 +1211,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                 style={{ textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit" }}
               >
                 <div className="cdc-kpi-head">
-                  <span>Comprometido no mês</span>
+                  <span>A pagar no mês</span>
                   <span className="cdc-kpi-icon" style={{ background: "var(--expense-soft)", color: "var(--expense)" }}><Lock size={17} /></span>
                 </div>
                 <div className="cdc-kpi-value mono">{hideBalance ? "R$ ••••" : formatBRL(hero.comprometido)}</div>
                 <div className="cdc-kpi-foot">
-                  {hero.qtdComprometido > 0 ? `${hero.qtdComprometido} contas, parcelas e faturas a pagar · ver lista` : "Nada a pagar neste mês"}
+                  {hero.qtdComprometido > 0 ? `Só o que falta pagar: ${hero.qtdComprometido} ${hero.qtdComprometido === 1 ? "pendente" : "pendentes"} · ver lista` : "Nada a pagar neste mês"}
                 </div>
               </button>
 
@@ -1151,12 +1246,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                     <strong className="mono" style={{ color: "var(--income)" }}>{hideBalance ? "••••" : formatBRL(hero.entradas)}</strong>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 14 }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--ink-soft)" }}><ArrowDownRight size={14} color="var(--expense)" /> Saídas</span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4, color: "var(--ink-soft)" }}><ArrowDownRight size={14} color="var(--expense)" /> Total do mês (inclui pagos)</span>
                     <strong className="mono" style={{ color: "var(--expense)" }}>{hideBalance ? "••••" : formatBRL(hero.saidas)}</strong>
                   </div>
                 </div>
                 <div className="cdc-kpi-foot">
-                  {hero.entradas > 0 ? `${Math.round((hero.saidas / hero.entradas) * 100)}% das entradas já têm destino` : "Nenhuma entrada lançada no mês"}
+                  {`${formatBRL(hero.pagas)} pagos (${hero.qtdPagas}) + ${formatBRL(hero.comprometido)} a pagar (${hero.qtdComprometido})`}
+                  {hero.entradas > 0 ? ` · ${Math.round((hero.saidas / hero.entradas) * 100)}% das entradas já têm destino` : " · nenhuma entrada lançada no mês"}
                 </div>
               </div>
             </div>
@@ -1168,6 +1264,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               currentMonth={selectedMonth}
               compact
               onOpenEntry={setSelectedEntry}
+              onPagarFatura={pagarFatura}
               onOpenFatura={(cartao, mes) => {
                 localStorage.setItem("cdc-banco", bancoDoCartao(cartao) || "");
                 setSelectedMonth(mes);
@@ -1465,14 +1562,51 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                     </div>
                   )}
 
-                  {repeticao === "fixa" && (
-                    <div style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginTop: 10 }}>
-                      Entra sozinha todo mês a partir da data escolhida, sem valor total fechado. Quando parar de pagar, abra o lançamento e encerre.
-                    </div>
-                  )}
+                  {repeticao === "fixa" && (() => {
+                    const fimValido = fimRecorrencia && date && fimRecorrencia >= date.slice(0, 7);
+                    const qtd = fimValido ? mesesDaRecorrencia(date, fimRecorrencia) : null;
+                    const dia = date ? Number(date.slice(8)) : null;
+                    return (
+                      <div style={{ marginTop: 12 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: "var(--ink-soft)" }}>
+                          <div className="cdc-seg">
+                            <button type="button" onClick={() => setFimRecorrencia("")} className={!fimRecorrencia ? "ativo" : ""}>Sem data para acabar</button>
+                            <button type="button" onClick={() => setFimRecorrencia(fimRecorrencia || somarMeses((date || mesDeHoje()).slice(0, 7), 11))} className={fimRecorrencia ? "ativo" : ""}>Até um mês</button>
+                          </div>
+                          {fimRecorrencia && (
+                            <>
+                              <span>último mês</span>
+                              <input type="month" className="cdc-input mono" value={fimRecorrencia} min={date ? date.slice(0, 7) : undefined} onChange={(ev) => setFimRecorrencia(ev.target.value)} style={{ width: 160, padding: "7px 10px" }} aria-label="Último mês da recorrência" />
+                              {[6, 12, 24].map((n) => (
+                                <button key={n} type="button" className="cdc-btn-ghost" style={{ padding: "5px 9px", fontSize: 12 }} onClick={() => setFimRecorrencia(somarMeses((date || mesDeHoje()).slice(0, 7), n - 1))}>
+                                  {n} meses
+                                </button>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                        <div style={{ fontSize: 13, color: fimRecorrencia && !fimValido ? "var(--expense)" : "var(--ink-soft)", lineHeight: 1.5, marginTop: 8 }}>
+                          {fimRecorrencia && !fimValido
+                            ? "O último mês precisa ser igual ou depois do mês da data."
+                            : fimValido
+                              ? `${type === "receita" ? "Entra" : "Vence"} todo dia ${dia}, de ${monthLabel(date.slice(0, 7))} até ${monthLabel(fimRecorrencia)}: ${qtd} ${qtd === 1 ? "lançamento" : "lançamentos"} de ${formatBRL(valorForm || 0)}, total ${formatBRL((valorForm || 0) * qtd)}.`
+                              : type === "receita"
+                                ? `Entra todo dia ${dia || "da data"}, a partir da data escolhida, e aparece nos meses seguintes. Use para salário, aluguel recebido e outras entradas de todo mês.`
+                                : "Entra sozinha todo mês a partir da data escolhida, sem valor total fechado. Quando parar de pagar, abra o lançamento e encerre."}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
-                {type === "despesa" && (
+                {type === "despesa" && cartaoDoForm && (
+                  <div style={{ gridColumn: "1 / -1", fontSize: 13, color: "var(--ink-soft)", background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
+                    <CreditCard size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+                    No cartão você não paga compra por compra: ela fica a pagar até você <strong>pagar a fatura</strong>.
+                  </div>
+                )}
+
+                {type === "despesa" && !cartaoDoForm && (
                   <div style={{ gridColumn: "1 / -1" }}>
                     <label className="cdc-label">Situação</label>
                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -1533,7 +1667,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                         ? primeiraForm > 1
                           ? ` nas parcelas ${primeiraForm} a ${parcelasForm} (${restantesForm} ${restantesForm === 1 ? "parcela" : "parcelas"})`
                           : ` em ${numParcelas || 2} parcelas`
-                        : repeticao === "fixa" ? " todo mês" : ""}
+                        : repeticao === "fixa" ? (fimRecorrencia && date && fimRecorrencia >= date.slice(0, 7) ? ` todo mês até ${monthLabel(fimRecorrencia)}` : " todo mês") : ""}
                     </>
                   ) : (
                     "Descrição e valor são obrigatórios."
@@ -1570,13 +1704,22 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                 <button className="cdc-btn-ghost" onClick={() => setImportAberto(true)}>
                   <Upload size={14} /> Importar extrato
                 </button>
-                {!termoBusca && monthEntries.length > 0 && (
-                  <div className="mono" style={{ fontSize: 11, color: "var(--ink-soft)" }}>
-                    saídas do mês: <span style={{ fontWeight: 700, color: "var(--expense)" }}>
-                      {formatBRL(monthEntries.filter((e) => e.type === "despesa").reduce((s, e) => s + e.amount, 0))}
-                    </span>
-                  </div>
-                )}
+                {!termoBusca && monthEntries.length > 0 && (() => {
+                  const desp = monthEntries.filter((e) => e.type === "despesa");
+                  const pend = desp.filter((e) => (e.status || "pago") === "pendente");
+                  const pagos = desp.filter((e) => (e.status || "pago") !== "pendente");
+                  const soma = (l) => l.reduce((s, e) => s + e.amount, 0);
+                  return (
+                    <div className="mono" style={{ fontSize: 11, color: "var(--ink-soft)", textAlign: "right", lineHeight: 1.6 }}>
+                      <div>
+                        a pagar no mês: <span style={{ fontWeight: 700, color: "var(--expense)" }}>{formatBRL(soma(pend))}</span> ({pend.length} {pend.length === 1 ? "pendente" : "pendentes"})
+                      </div>
+                      <div>
+                        total do mês (inclui pagos): <span style={{ fontWeight: 700 }}>{formatBRL(soma(desp))}</span> ({pagos.length} {pagos.length === 1 ? "paga" : "pagas"})
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <div style={{ position: "relative", marginBottom: 12 }}>
@@ -1655,7 +1798,78 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                 </div>
               ) : (
                 <div className="cdc-card">
-                  {listaFinal.map((e) => {
+                  {itensExtrato.map((item) => {
+                    if (item.tipo === "fatura") {
+                      const aberta = faturasAbertas.has(item.id);
+                      const paga = item.aPagar === 0;
+                      return (
+                        <div key={item.id} style={{ borderBottom: "1px dotted var(--line)" }}>
+                          <div
+                            className="cdc-row"
+                            onClick={() =>
+                              setFaturasAbertas((prev) => {
+                                const n = new Set(prev);
+                                if (n.has(item.id)) n.delete(item.id);
+                                else n.add(item.id);
+                                return n;
+                              })
+                            }
+                            style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", fontSize: 13, flexWrap: "wrap" }}
+                          >
+                            <BancoLogo banco={bancoDoCartao(item.cartao)} nome={item.cartao.nome} size={34} />
+                            <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", overflow: "hidden" }}>
+                                {!paga && <span className="cdc-status-dot" style={{ background: "var(--expense)", flex: "0 0 auto" }} title="Fatura a pagar" />}
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", fontWeight: 600 }}>Fatura {item.cartao.nome}</span>
+                                <span className="cdc-badge" style={{ flex: "0 0 auto" }}>{item.compras.length} {item.compras.length === 1 ? "compra" : "compras"}</span>
+                              </div>
+                              <div style={{ fontSize: 11, color: paga ? "var(--income)" : "var(--ink-soft)", marginTop: 1 }}>
+                                {paga ? `Fatura de ${monthLabel(item.mes)} paga` : `Fatura de ${monthLabel(item.mes)} · vence ${formatDateShort(item.vence)}`}
+                              </div>
+                            </div>
+                            <div className="mono" style={{ flex: "0 0 auto", textAlign: "right", fontWeight: 700, whiteSpace: "nowrap", color: paga ? "var(--income)" : "var(--expense)" }}>
+                              − {formatBRL(item.total)}
+                            </div>
+                            {!paga && (
+                              <button
+                                type="button"
+                                className="cdc-btn"
+                                onClick={(ev) => { ev.stopPropagation(); pagarFatura(item.cartao, item.mes); }}
+                                style={{ flex: "0 0 auto", display: "inline-flex", alignItems: "center", gap: 5, border: "none", background: "var(--income)", color: "#fff", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer", borderRadius: 8 }}
+                              >
+                                <CheckCircle2 size={13} /> Pagar fatura
+                              </button>
+                            )}
+                            {aberta ? <ChevronUp size={16} color="var(--ink-soft)" /> : <ChevronDown size={16} color="var(--ink-soft)" />}
+                          </div>
+                          {aberta && (
+                            <div style={{ padding: "0 14px 10px 60px" }}>
+                              {item.compras.map((e) => (
+                                <div
+                                  key={e.id}
+                                  className="cdc-row"
+                                  onClick={() => setSelectedEntry(e)}
+                                  style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 6px", fontSize: 12 }}
+                                >
+                                  <CategoryIcon category={e.category} size={24} iconSize={12} />
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                      {e.desc}
+                                      {e.installmentGroupId && <span className="cdc-badge" style={{ marginLeft: 6 }}>{e.installmentIndex}/{e.installmentTotal}</span>}
+                                    </div>
+                                    <div style={{ fontSize: 10, color: "var(--ink-soft)" }}>{formatDateShort(e.date)} · {e.category}</div>
+                                  </div>
+                                  <div className="mono" style={{ fontWeight: 600, whiteSpace: "nowrap", color: (e.status || "pago") === "pendente" ? "var(--expense)" : "var(--ink-soft)" }}>
+                                    {formatBRL(e.amount)}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    const e = item.e;
                     const pending = e.type === "despesa" && (e.status || "pago") === "pendente";
                     return (
                       <div
@@ -1674,7 +1888,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                               <span className="cdc-badge" style={{ flex: "0 0 auto" }}>{e.installmentIndex}/{e.installmentTotal}</span>
                             )}
                             {e.recorrente && (
-                              <span className="cdc-badge" style={{ flex: "0 0 auto" }} title="Despesa fixa, repete todo mês">
+                              <span className="cdc-badge" style={{ flex: "0 0 auto" }} title={`${e.type === "receita" ? "Entrada" : "Despesa"} fixa, repete todo mês${e.recorrenteAte ? ` até ${monthLabel(e.recorrenteAte)}` : ""}`}>
                                 <Repeat size={9} /> fixa
                               </span>
                             )}
@@ -1732,7 +1946,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         </main>
 
         <nav className="cdc-bottomnav">
-          {navItems.map(({ key, short, Icon, badge }) => (
+          {navItems.map(({ key, short, Icon, badge, badgeTitle }) => (
             <button
               key={key}
               className={aba === key && !consultando ? "ativo" : ""}
@@ -1743,7 +1957,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             >
               <Icon size={20} />
               {short}
-              {badge ? <span className="cdc-dot">{badge}</span> : null}
+              {badge ? <span className="cdc-dot" title={badgeTitle} aria-label={badgeTitle}>{badge}</span> : null}
             </button>
           ))}
         </nav>

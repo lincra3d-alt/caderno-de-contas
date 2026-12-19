@@ -190,7 +190,7 @@ function HeroShot() {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px" }}>
-            <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 5 }}><Lock size={11} color="var(--expense)" /> Comprometido</div>
+            <div style={{ fontSize: 11, color: "var(--ink-soft)", display: "flex", alignItems: "center", gap: 5 }}><Lock size={11} color="var(--expense)" /> A pagar no mês</div>
             <div className="mono" style={{ fontSize: 15, fontWeight: 700 }}>R$ 2.140,00</div>
           </div>
           <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "10px 12px" }}>
@@ -213,7 +213,7 @@ function LivreShot() {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", fontSize: 11 }}>
         <div style={{ padding: "10px 12px", borderRight: "1px solid var(--line)" }}>
-          <div style={{ color: "var(--ink-soft)" }}>Comprometido</div>
+          <div style={{ color: "var(--ink-soft)" }}>A pagar no mês</div>
           <strong className="mono">R$ 2.140,00</strong>
         </div>
         <div style={{ padding: "10px 12px" }}>

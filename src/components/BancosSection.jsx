@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { Plus, ArrowLeft, Landmark, PiggyBank, CreditCard, Trash2, ChevronDown, ChevronUp, Pencil, Wallet } from "lucide-react";
 import { db } from "../firebase";
-import { collection, addDoc, deleteDoc, doc } from "firebase/firestore";
+import { collection, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { formatBRL, formatDateShort, monthLabel, addMonths } from "../lib/theme";
 import { bancosEmUso, bancoDoCartao, bancoDoLancamento, norm } from "../lib/bancos";
 import CategoryIcon from "../lib/categoryIcons";
@@ -228,6 +228,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   const [formEmp, setFormEmp] = useState(null);
   const [formCof, setFormCof] = useState(null);
   const [empAberto, setEmpAberto] = useState(null);
+  const [saldoEdit, setSaldoEdit] = useState(null); // { id, valor }
   const [movCof, setMovCof] = useState(null); // { id, tipo: "guardar" | "resgatar", valor }
   const [busy, setBusy] = useState(false);
 
@@ -257,6 +258,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       valorParcela: valor,
       numParcelas: n,
       primeiraData: formEmp.data,
+      ...(parseValorBR(formEmp.saldo) > 0 ? { saldoDevedor: parseValorBR(formEmp.saldo) } : {}),
       createdAt: Date.now(),
       ...autor,
     });
@@ -280,6 +282,15 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
     );
     setBusy(false);
     setFormEmp(null);
+  }
+
+  async function salvarSaldo(e, emp) {
+    e.preventDefault();
+    const valor = parseValorBR(saldoEdit.valor);
+    setBusy(true);
+    await updateDoc(doc(db, "households", householdId, "dividas", emp.id), { saldoDevedor: valor > 0 ? valor : 0 });
+    setBusy(false);
+    setSaldoEdit(null);
   }
 
   async function excluirEmprestimo(emp) {
@@ -394,7 +405,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         titulo="Empréstimos"
         sub="As parcelas entram como contas a pagar, uma em cada mês"
         acao={
-          <button style={btnLink} onClick={() => setFormEmp(formEmp ? null : { nome: "", valor: "", parcelas: "", pagas: "", data: hojeISO() })}>
+          <button style={btnLink} onClick={() => setFormEmp(formEmp ? null : { nome: "", valor: "", parcelas: "", pagas: "", data: hojeISO(), saldo: "" })}>
             <Plus size={14} /> Novo empréstimo
           </button>
         }
@@ -417,6 +428,12 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
               <Campo label="Primeira parcela">
                 <input className="cdc-input mono" type="date" value={formEmp.data} onChange={(e) => setFormEmp({ ...formEmp, data: e.target.value })} />
               </Campo>
+              <Campo label="Saldo devedor (opcional)">
+                <input className="cdc-input mono" inputMode="decimal" value={formEmp.saldo} placeholder="principal restante" onChange={(e) => setFormEmp({ ...formEmp, saldo: e.target.value })} />
+              </Campo>
+            </div>
+            <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 8, lineHeight: 1.5 }}>
+              Saldo devedor é o principal que falta pagar, sem os juros das parcelas. Ele é usado quando o cartão do banco divide o limite com os empréstimos.
             </div>
             <div style={{ display: "flex", gap: 8, marginTop: 12, alignItems: "center" }}>
               {parseValorBR(formEmp.valor) > 0 && parseInt(formEmp.parcelas, 10) > 0 && (
@@ -460,6 +477,24 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
               </div>
               {isOpen && (
                 <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px dotted var(--line)" }}>
+                  {saldoEdit && saldoEdit.id === emp.id ? (
+                    <form onSubmit={(e) => salvarSaldo(e, emp)} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>Saldo devedor</span>
+                      <input className="cdc-input mono" autoFocus inputMode="decimal" placeholder="principal restante" value={saldoEdit.valor} onChange={(e) => setSaldoEdit({ ...saldoEdit, valor: e.target.value })} style={{ flex: "1 1 120px" }} />
+                      <button type="submit" disabled={busy} className="cdc-btn-primary" style={{ padding: "8px 12px" }}>Salvar</button>
+                      <button type="button" onClick={() => setSaldoEdit(null)} className="cdc-btn-ghost">Cancelar</button>
+                    </form>
+                  ) : (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 10 }}>
+                      <span style={{ color: "var(--ink-soft)" }}>
+                        Saldo devedor (principal restante){" "}
+                        <strong className="mono" style={{ color: "var(--ink)" }}>{Number(emp.saldoDevedor) > 0 ? formatBRL(emp.saldoDevedor) : "não informado"}</strong>
+                      </span>
+                      <button type="button" onClick={() => setSaldoEdit({ id: emp.id, valor: Number(emp.saldoDevedor) > 0 ? String(emp.saldoDevedor).replace(".", ",") : "" })} style={{ ...btnLink, fontSize: 11 }}>
+                        <Pencil size={12} /> {Number(emp.saldoDevedor) > 0 ? "Atualizar" : "Informar"}
+                      </button>
+                    </div>
+                  )}
                   {parcelas.map((p) => (
                     <Movimento key={p.id} e={p} onClick={() => onSelectEntry(p)} />
                   ))}

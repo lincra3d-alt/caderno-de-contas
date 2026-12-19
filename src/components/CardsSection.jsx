@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from "react";
-import { Plus, ChevronDown, ChevronUp, Trash2, CreditCard, CheckCircle2, Pencil } from "lucide-react";
+import { Plus, ChevronDown, ChevronUp, Trash2, CreditCard, CheckCircle2, Pencil, AlertTriangle, Info } from "lucide-react";
 import { db } from "../firebase";
 import { collection, addDoc, deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
 import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { bancoDoCartao, infoBanco, detectarBanco } from "../lib/bancos";
+import { contaDoLimite } from "../lib/limite";
 
 // A coleção no banco continua se chamando "dividas" para aproveitar as regras
 // que já estão publicadas e não perder nada que já foi cadastrado.
@@ -29,7 +30,9 @@ export default function CardsSection({ householdId, user, cards, entries, select
   const [limite, setLimite] = useState("");
   const [fechamento, setFechamento] = useState("");
   const [vencimento, setVencimento] = useState("");
+  const [compartilhado, setCompartilhado] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [detalheLimite, setDetalheLimite] = useState(null);
   const [busy, setBusy] = useState(false);
   const [editandoId, setEditandoId] = useState(null);
   const [editForm, setEditForm] = useState(null);
@@ -42,6 +45,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
       vencimento: String(card.diaVencimento || ""),
       banco: bancoDoCartao(card),
       bancoTexto: bancoDoCartao(card) ? infoBanco(bancoDoCartao(card)).nome : "",
+      compartilhado: Boolean(card.limiteCompartilhado),
     });
     setEditandoId(card.id);
   }
@@ -57,6 +61,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
       diaFechamento: Math.min(28, Math.max(1, parseInt(editForm.fechamento, 10) || 1)),
       diaVencimento: Math.min(28, Math.max(1, parseInt(editForm.vencimento, 10) || 10)),
       banco: editForm.banco || null,
+      limiteCompartilhado: Boolean(editForm.compartilhado),
     });
     setBusy(false);
     setEditandoId(null);
@@ -83,6 +88,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
       limite: valor > 0 ? valor : 0,
       diaFechamento: Math.min(28, Math.max(1, parseInt(fechamento, 10) || 1)),
       diaVencimento: Math.min(28, Math.max(1, parseInt(vencimento, 10) || 10)),
+      limiteCompartilhado: compartilhado,
       createdAt: Date.now(),
       addedBy: user.uid,
       authorName: user.displayName,
@@ -93,6 +99,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
     setLimite("");
     setFechamento("");
     setVencimento("");
+    setCompartilhado(false);
     setShowForm(false);
     setBusy(false);
   }
@@ -116,7 +123,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
     const abertas = compras.filter((c) => (c.status || "pago") === "pendente");
     if (abertas.length === 0) return;
     const ok = window.confirm(
-      `Marcar como paga a fatura de ${monthLabel(selectedMonth)} do ${card.nome}?\n\n${abertas.length} ${abertas.length === 1 ? "lançamento" : "lançamentos"} vão ficar quitados.`
+      `Pagar a fatura de ${monthLabel(selectedMonth)} do ${card.nome}?\n\n${formatBRL(abertas.reduce((s, c) => s + c.amount, 0))} em ${abertas.length} ${abertas.length === 1 ? "compra" : "compras"}. Todas ficam como pagas.`
     );
     if (!ok) return;
     setBusy(true);
@@ -211,6 +218,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
               Criar cartão
             </button>
           </div>
+          <InterruptorCompartilhado ligado={compartilhado} onChange={setCompartilhado} />
           <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 10, lineHeight: 1.5 }}>
             O dia de fechamento é o que faz a conta bater: compra feita depois dele já cai na fatura do mês seguinte.
           </div>
@@ -228,11 +236,8 @@ export default function CardsSection({ householdId, user, cards, entries, select
           (e) => e.cardId === card.id && faturaDoLancamento(e) === selectedMonth
         );
         const totalFatura = compras.reduce((s, e) => s + e.amount, 0);
-        const emAberto = entries
-          .filter((e) => e.cardId === card.id && (e.status || "pago") === "pendente")
-          .reduce((s, e) => s + e.amount, 0);
-        const disponivel = card.limite > 0 ? Math.max(card.limite - emAberto, 0) : null;
-        const usoPct = card.limite > 0 ? Math.min((emAberto / card.limite) * 100, 100) : 0;
+        const conta = contaDoLimite(card, entries, cards, selectedMonth);
+        const detalheAberto = detalheLimite === card.id;
         const isOpen = openId === card.id;
         const faturaPaga = compras.length > 0 && compras.every((c) => (c.status || "pago") === "pago");
         const bancoKey = bancoDoCartao(card);
@@ -270,15 +275,32 @@ export default function CardsSection({ householdId, user, cards, entries, select
             </div>
 
             {card.limite > 0 && (
-              <>
-                <div style={{ height: 6, background: "var(--line)", marginTop: 12, borderRadius: 3, overflow: "hidden" }}>
-                  <div style={{ height: "100%", width: `${usoPct}%`, background: usoPct > 85 ? "var(--expense)" : "var(--gold)" }} />
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--ink-soft)", marginTop: 5 }}>
-                  <span>Limite disponível <strong className="mono" style={{ color: "var(--ink)" }}>{formatBRL(disponivel)}</strong></span>
-                  <span className="mono">de {formatBRL(card.limite)}</span>
-                </div>
-              </>
+              <ResumoLimite
+                conta={conta}
+                mes={selectedMonth}
+                aberto={detalheAberto}
+                onToggle={() => setDetalheLimite(detalheAberto ? null : card.id)}
+              />
+            )}
+
+            {compras.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12, color: faturaPaga ? "var(--income)" : "var(--ink-soft)" }}>
+                  {faturaPaga
+                    ? `Fatura de ${monthLabel(selectedMonth)} paga`
+                    : `A pagar ${formatBRL(compras.filter((c) => (c.status || "pago") === "pendente").reduce((s, c) => s + c.amount, 0))}`}
+                </span>
+                {!faturaPaga && (
+                  <button
+                    onClick={() => handlePagarFatura(card, compras)}
+                    disabled={busy}
+                    className="cdc-btn"
+                    style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--income)", color: "#fff", padding: "7px 13px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
+                  >
+                    <CheckCircle2 size={14} /> Pagar fatura
+                  </button>
+                )}
+              </div>
             )}
 
             {isOpen && (
@@ -317,16 +339,6 @@ export default function CardsSection({ householdId, user, cards, entries, select
                 )}
 
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                  {compras.some((c) => (c.status || "pago") === "pendente") && (
-                    <button
-                      onClick={() => handlePagarFatura(card, compras)}
-                      disabled={busy}
-                      className="cdc-btn"
-                      style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--income)", color: "#fff", padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
-                    >
-                      <CheckCircle2 size={14} /> Marcar fatura como paga
-                    </button>
-                  )}
                   <button
                     onClick={() => abrirEdicao(card)}
                     className="cdc-btn"
@@ -406,6 +418,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
                         Cancelar
                       </button>
                     </div>
+                    <InterruptorCompartilhado ligado={editForm.compartilhado} onChange={(v) => setEditForm({ ...editForm, compartilhado: v })} />
                   </form>
                 )}
               </div>
@@ -447,5 +460,90 @@ export default function CardsSection({ householdId, user, cards, entries, select
         </div>
       )}
     </div>
+  );
+}
+
+// Barra do limite com o disponível, o alerta de estouro e, ao clicar, a conta
+// completa: limite total, o que ainda vai ser cobrado, a fatura do mês e,
+// quando o limite é dividido com empréstimos, o saldo devedor deles.
+function ResumoLimite({ conta, mes, aberto, onToggle }) {
+  const { limite, futuro, faturaMes, compartilhado, saldoEmprestimos, semSaldo, utilizado, disponivel, excesso, usoPct } = conta;
+  const pctCartao = limite > 0 ? Math.min((futuro / limite) * 100, 100) : 0;
+  const pctEmprestimo = Math.max(Math.min(usoPct - pctCartao, 100 - pctCartao), 0);
+  const linha = (rotulo, valor, opts = {}) => (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "3px 0", fontWeight: opts.forte ? 700 : 400, color: opts.cor || "var(--ink)" }}>
+      <span style={{ color: opts.forte ? undefined : "var(--ink-soft)" }}>{rotulo}</span>
+      <span className="mono">{valor}</span>
+    </div>
+  );
+  return (
+    <div onClick={(ev) => ev.stopPropagation()}>
+      <div style={{ height: 6, background: "var(--line)", marginTop: 12, borderRadius: 3, overflow: "hidden", display: "flex" }}>
+        <div style={{ height: "100%", width: `${pctCartao}%`, background: excesso > 0 || usoPct > 85 ? "var(--expense)" : "var(--gold)" }} />
+        {compartilhado && pctEmprestimo > 0 && <div style={{ height: "100%", width: `${pctEmprestimo}%`, background: "#5B5F8A" }} />}
+      </div>
+
+      {excesso > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, padding: "7px 10px", borderRadius: 8, background: "var(--expense-soft, rgba(192,71,46,0.1))", color: "var(--expense)", fontSize: 12, fontWeight: 700 }}>
+          <AlertTriangle size={14} /> Limite estourado em <span className="mono">{formatBRL(excesso)}</span>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={onToggle}
+        title="Ver como o disponível é calculado"
+        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 8, fontSize: 11, color: "var(--ink-soft)", marginTop: 5, padding: 0, border: "none", background: "none", cursor: "pointer", font: "inherit", textAlign: "left" }}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          Limite disponível <strong className="mono" style={{ color: excesso > 0 ? "var(--expense)" : "var(--ink)" }}>{formatBRL(disponivel)}</strong>
+          <Info size={12} />
+        </span>
+        <span className="mono">de {formatBRL(limite)}</span>
+      </button>
+
+      {compartilhado && saldoEmprestimos > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 11, color: "var(--ink-soft)", marginTop: 3 }}>
+          <span>Utilizado <strong className="mono" style={{ color: "var(--ink)" }}>{formatBRL(utilizado)}</strong>:</span>
+          <span><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: "var(--gold)", marginRight: 4 }} />cartão <span className="mono">{formatBRL(futuro)}</span></span>
+          <span><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: "#5B5F8A", marginRight: 4 }} />empréstimos <span className="mono">{formatBRL(saldoEmprestimos)}</span></span>
+        </div>
+      )}
+
+      {aberto && (
+        <div style={{ marginTop: 8, padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 10, background: "var(--paper)", fontSize: 12 }}>
+          {linha("Limite total", formatBRL(limite))}
+          {linha("Tudo a cobrar no cartão (todas as faturas)", `− ${formatBRL(futuro)}`)}
+          {compartilhado && linha("Saldo devedor dos empréstimos", `− ${formatBRL(saldoEmprestimos)}`)}
+          <div style={{ borderTop: "1px dotted var(--line)", margin: "4px 0" }} />
+          {excesso > 0
+            ? linha("Limite estourado em", formatBRL(excesso), { forte: true, cor: "var(--expense)" })
+            : linha("Disponível", formatBRL(disponivel), { forte: true })}
+          <div style={{ marginTop: 6, color: "var(--ink-soft)", lineHeight: 1.5 }}>
+            A fatura de {monthLabel(mes)} é <strong className="mono">{formatBRL(faturaMes)}</strong> e já está dentro do total a cobrar. O disponível desconta também as parcelas das próximas faturas, porque o banco segura o limite delas desde a compra.
+            {compartilhado && " Neste banco os empréstimos usam o mesmo limite, pelo principal que falta pagar."}
+          </div>
+          {compartilhado && semSaldo.length > 0 && (
+            <div style={{ marginTop: 6, color: "var(--gold)", lineHeight: 1.5 }}>
+              Sem saldo devedor informado: {semSaldo.map((d) => d.nome).join(", ")}. Preencha no empréstimo para a conta bater.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InterruptorCompartilhado({ ligado, onChange }) {
+  return (
+    <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 12, fontSize: 12, color: "var(--ink)", cursor: "pointer" }}>
+      <input type="checkbox" role="switch" checked={ligado} onChange={(e) => onChange(e.target.checked)} style={{ marginTop: 2 }} />
+      <span>
+        <strong>Limite compartilhado com empréstimos</strong>
+        <span style={{ display: "block", color: "var(--ink-soft)", fontSize: 11, lineHeight: 1.5 }}>
+          Ligue se os empréstimos deste banco usam o limite do cartão (como na Shopee). O saldo devedor deles passa a sair do disponível.
+        </span>
+      </span>
+    </label>
   );
 }

@@ -26,7 +26,7 @@ function greeting() {
   return ["Boa noite", Moon];
 }
 
-export default function WelcomeHeader({ user, entries, cartoes = [], currentMonth, compact = false, onOpenEntry, onOpenFatura }) {
+export default function WelcomeHeader({ user, entries, cartoes = [], currentMonth, compact = false, onOpenEntry, onOpenFatura, onPagarFatura }) {
   const [listaAberta, setListaAberta] = useState(false);
   const [saudacao, GreetIcon] = greeting();
   const firstName = (user.displayName || "").trim().split(" ")[0] || "por aqui";
@@ -88,10 +88,12 @@ export default function WelcomeHeader({ user, entries, cartoes = [], currentMont
   }
 
   const linhaItem = (it) => (
-    <button
+    <div
       key={it.id}
-      type="button"
+      role="button"
+      tabIndex={0}
       onClick={() => abrirItem(it)}
+      onKeyDown={(ev) => ev.key === "Enter" && abrirItem(it)}
       style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 10, background: "var(--surface)", cursor: "pointer", font: "inherit", color: "var(--ink)" }}
     >
       {it.tipo === "fatura" ? <CreditCard size={16} color="var(--ink-soft)" /> : <CalendarClock size={16} color="var(--ink-soft)" />}
@@ -107,8 +109,17 @@ export default function WelcomeHeader({ user, entries, cartoes = [], currentMont
         </span>
       </span>
       <strong className="mono" style={{ fontSize: 14, color: "var(--expense)" }}>{formatBRL(it.amount)}</strong>
+      {it.tipo === "fatura" && onPagarFatura && (
+        <button
+          type="button"
+          onClick={(ev) => { ev.stopPropagation(); onPagarFatura(it.cartao, it.mes); }}
+          style={{ border: "none", background: "var(--income)", color: "#fff", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer", flex: "0 0 auto" }}
+        >
+          Pagar
+        </button>
+      )}
       <ChevronRight size={16} color="var(--ink-faint)" />
-    </button>
+    </div>
   );
 
   const grupoLista = (titulo, lista, cor) =>

@@ -258,7 +258,7 @@ export default function CadernosBar({
 
         <nav style={{ padding: "0 12px", flex: "1 1 auto" }}>
           <div className="cdc-nav-section">Menu</div>
-          {navItems.map(({ key, label, Icon, badge }) => (
+          {navItems.map(({ key, label, Icon, badge, badgeTitle }) => (
             <button
               key={key}
               className={`cdc-nav-item${aba === key && !consultando ? " ativo" : ""}`}
@@ -270,7 +270,7 @@ export default function CadernosBar({
             >
               <Icon size={17} />
               {label}
-              {badge ? <span className="cdc-nav-badge">{badge}</span> : null}
+              {badge ? <span className="cdc-nav-badge" title={badgeTitle} aria-label={badgeTitle}>{badge}</span> : null}
             </button>
           ))}
 

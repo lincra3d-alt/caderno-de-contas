@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash, Clock } from "lucide-react";
 import { db, auth } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
-import { formatBRL, formatDateFull, monthLabelLong } from "../lib/theme";
+import { formatBRL, formatDateFull, monthLabelLong, monthLabel } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
 
 const SCOPES = [
@@ -58,9 +58,18 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     ? allEntries.filter((e) => e.installmentGroupId === entry.installmentGroupId).sort((a, b) => a.installmentIndex - b.installmentIndex)
     : null;
 
-  const totalCompra = group ? entry.amount * entry.installmentTotal : null;
-  const parcelasPagas = group ? group.filter((g) => (g.status || "pago") === "pago").length : null;
-  const faltaCompra = group ? totalCompra - parcelasPagas * entry.amount : null;
+  // O total é a soma das parcelas que existem, não valor × quantidade: a
+  // última parcela costuma ter centavos de ajuste. Parcelas anteriores ao
+  // registro (compra antiga) não existem no caderno; elas entram como já
+  // pagas, pelo valor da primeira parcela registrada.
+  const somaParcelas = group ? group.reduce((s, g) => s + g.amount, 0) : 0;
+  const faltantes = group ? Math.max((entry.installmentTotal || group.length) - group.length, 0) : 0;
+  const valorFaltante = faltantes * (group && group.length ? group[0].amount : 0);
+  const totalCompra = group ? somaParcelas + valorFaltante : null;
+  const pagasNoGrupo = group ? group.filter((g) => (g.status || "pago") === "pago") : [];
+  const parcelasPagas = group ? pagasNoGrupo.length + faltantes : null;
+  const valorPago = group ? pagasNoGrupo.reduce((s, g) => s + g.amount, 0) + valorFaltante : null;
+  const faltaCompra = group ? totalCompra - valorPago : null;
 
   const fixa = entry.recurringGroupId
     ? allEntries.filter((e) => e.recurringGroupId === entry.recurringGroupId).sort((a, b) => a.date.localeCompare(b.date))
@@ -68,6 +77,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   const fixaPagas = fixa ? fixa.filter((e) => (e.status || "pago") === "pago").length : 0;
   const fixaUltima = fixa && fixa.length ? fixa[fixa.length - 1].date : null;
   const mesesRestantes = fixa ? fixa.filter((e) => e.date > entry.date).length : 0;
+  // Recorrência com prazo: já tem o último mês definido, não precisa estender.
+  const fixaAte = fixa ? fixa.map((e) => e.recorrenteAte).find(Boolean) || null : null;
+  const entradaFixa = Boolean(fixa) && entry.type === "receita";
 
   const debt = entry.debtId ? debts.find((d) => d.id === entry.debtId) : null;
   const debtPaid = debt
@@ -381,8 +393,8 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                         : "Pago. Esse dinheiro já saiu e entra nos gastos do mês.";
                     }
                     return cartao
-                      ? `Ainda não pago. Vai na fatura${fatura} do cartão ${cartao.nome} e fica no Comprometido até você pagar a fatura.`
-                      : `Ainda não pago. Fica no Comprometido, separado do seu livre para gastar, até você marcar como pago.`;
+                      ? `Ainda não pago. Vai na fatura${fatura} do cartão ${cartao.nome} e fica em "A pagar no mês" até você pagar a fatura.`
+                      : `Ainda não pago. Fica em "A pagar no mês", separado do seu livre para gastar, até você marcar como pago.`;
                   })()}
                 </div>
               </div>
@@ -425,7 +437,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
                   <span>Já pago ({parcelasPagas}x)</span>
-                  <span className="mono" style={{ fontWeight: 600, color: "var(--income)" }}>{formatBRL(parcelasPagas * entry.amount)}</span>
+                  <span className="mono" style={{ fontWeight: 600, color: "var(--income)" }}>{formatBRL(valorPago)}</span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
                   <span>Falta quitar</span>
@@ -445,35 +457,48 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
             {fixa && (
               <div style={{ border: "1px solid var(--line)", padding: 14, marginBottom: 16, background: "rgba(255,255,255,0.5)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--ink-soft)", marginBottom: 8 }}>
-                  <Repeat size={13} /> DESPESA FIXA, TODO MÊS
+                  <Repeat size={13} /> {entradaFixa ? "ENTRADA FIXA" : "DESPESA FIXA"}, TODO MÊS{fixaAte ? ` ATÉ ${monthLabel(fixaAte).toUpperCase()}` : ""}
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
                   <span>Valor por mês</span>
                   <span className="mono" style={{ fontWeight: 600 }}>{formatBRL(entry.amount)}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
-                  <span>Meses já pagos</span>
-                  <span className="mono" style={{ fontWeight: 600, color: "var(--income)" }}>{fixaPagas}</span>
-                </div>
+                {entradaFixa ? (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                    <span>Dia de recebimento</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>todo dia {Number(entry.date.slice(8))}</span>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                    <span>Meses já pagos</span>
+                    <span className="mono" style={{ fontWeight: 600, color: "var(--income)" }}>{fixaPagas}</span>
+                  </div>
+                )}
+                {fixaAte && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                    <span>Total do período ({fixa.length} meses)</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{formatBRL(fixa.reduce((s, e) => s + e.amount, 0))}</span>
+                  </div>
+                )}
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
                   <span>Lançada até</span>
                   <span className="mono" style={{ fontWeight: 600 }}>{fixaUltima ? formatDateFull(fixaUltima) : "?"}</span>
                 </div>
 
-                {mesesRestantes <= 2 && (
+                {mesesRestantes <= 2 && !fixaAte && (
                   <div style={{ marginTop: 10, fontSize: 11, color: "var(--gold)", lineHeight: 1.5 }}>
                     Está chegando ao fim dos meses lançados. Estenda para continuar aparecendo.
                   </div>
                 )}
 
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                  <button
+                  {!fixaAte && <button
                     onClick={() => onExtendRecurring(entry)}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
                     <Repeat size={13} /> Estender 12 meses
-                  </button>
+                  </button>}
                   <button
                     onClick={() => onEndRecurring(entry)}
                     className="cdc-btn"
