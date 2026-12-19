@@ -290,7 +290,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
           <div style={{ display: "flex", gap: 6, marginTop: 16, fontSize: 11, color: "var(--ink-soft)", lineHeight: 1.5 }}>
             <Landmark size={13} style={{ flexShrink: 0, marginTop: 1 }} />
             <span>
-              Aqui é só dinheiro que você tem: o saldo cai quando você paga algo, não quando a conta vence. Faturas e parcelas a pagar não entram. Compras no cartão não mexem aqui, porque o pagamento da fatura não diz de qual conta saiu: depois de pagar, use Atualizar na conta usada.
+              Aqui é só dinheiro que você tem: o saldo cai quando você paga algo, não quando a conta vence. Faturas e parcelas a pagar não entram. Ao pagar uma fatura, escolha a conta de onde o dinheiro saiu para o saldo dela cair.
             </span>
           </div>
         </div>

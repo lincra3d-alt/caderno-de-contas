@@ -5,8 +5,8 @@
 // só o que foi lançado nela. Daí em diante ele anda sozinho com o que foi lançado
 // naquela conta: entradas somam, débito e Pix pagos saem, e guardar ou
 // resgatar do cofrinho move o dinheiro entre a conta e o cofrinho.
-// Compras no cartão não mexem no saldo, porque o pagamento da fatura não
-// registra de qual conta saiu. Por isso vale atualizar o saldo de vez em quando.
+// Compra no cartão só mexe no saldo quando a fatura é paga dizendo de qual
+// conta saiu. Por isso vale atualizar o saldo de vez em quando.
 
 import { bancosEmUso, bancoDoLancamento } from "./bancos";
 
@@ -49,8 +49,11 @@ function contaDoMovimento(e, debts) {
 // Conta a pagar ainda não paga não diminui nada: dívida não é saldo.
 //
 // Ponto de partida:
-//   com saldo informado, o valor informado, e contam os movimentos depois do dia dele;
-//   sem saldo informado, zero a partir da primeira entrada que caiu na conta.
+//   com saldo informado, o valor informado, e contam os movimentos depois dele.
+//   Movimento no mesmo dia em que o saldo foi informado só conta se aconteceu
+//   depois de informar (pagoEmTs maior que saldoAtualizadoEm): o saldo que a
+//   pessoa viu no banco já incluía tudo o que tinha acontecido até ali.
+//   Sem saldo informado, zero a partir da primeira entrada que caiu na conta.
 //   Antes disso o app não sabe quanto tinha, então não inventa saldo negativo.
 export function saldoDaConta(key, debts, entries, hoje = hojeISO()) {
   const d = docDoBanco(key, debts);
@@ -70,17 +73,21 @@ export function saldoDaConta(key, debts, entries, hoje = hojeISO()) {
     inicio = chegadas[0] || null;
     if (!inicio) return { informado: false, temMovimento: false, base: 0, data: null, entradas: 0, saidas: 0, transferido: 0, saldo: 0 };
   }
-  const conta = (dia) => (informado ? dia > d.saldoData : dia >= inicio);
+  const conta = (dia, ts) => {
+    if (!informado) return dia >= inicio;
+    if (dia !== d.saldoData) return dia > d.saldoData;
+    return Boolean(ts && d.saldoAtualizadoEm && ts > d.saldoAtualizadoEm);
+  };
   let entradas = 0;
   let saidas = 0;
   movs.forEach((e) => {
-    if (!conta(diaEfetivo(e))) return;
+    if (!conta(diaEfetivo(e), e.pagoEmTs)) return;
     if (e.type === "receita") entradas += e.amount;
     else saidas += e.amount;
   });
   let transferido = 0;
   transf.forEach((t) => {
-    if (!conta(t.data)) return;
+    if (!conta(t.data, t.createdAt)) return;
     transferido += t.para === key ? Number(t.valor) : -Number(t.valor);
   });
   const base = informado ? r2(d.saldoConta) : 0;

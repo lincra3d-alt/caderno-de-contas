@@ -327,6 +327,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       type: guardar ? "despesa" : "receita",
       category: categoria,
       status: "pago",
+      pagoEm: hojeISO(),
+      pagoEmTs: Date.now(),
       desc: guardar ? `Guardado no cofrinho ${cof.nome}` : `Resgate do cofrinho ${cof.nome}`,
       amount: valor,
       date: hojeISO(),

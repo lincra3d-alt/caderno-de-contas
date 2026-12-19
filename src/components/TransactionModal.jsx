@@ -404,8 +404,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     type="button"
                     onClick={() => {
                       if (isPaid) return;
-                      // Compra no cartão é paga pela fatura; o resto pergunta a conta.
-                      if (entry.cardId || contas.length === 0) onTogglePaid(entry.id, "pago");
+                      // Pergunta a conta sempre, inclusive lançamento de cartão
+                      // marcado pago direto (fatura lançada como um item só):
+                      // sem a conta, o saldo não mexe.
+                      if (contas.length === 0) onTogglePaid(entry.id, "pago");
                       else setPagando({ conta: contas.some((b) => b.key === entry.banco) ? entry.banco : "" });
                     }}
                     className={isPaid ? "ativo entrada" : ""}
@@ -444,9 +446,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     const cartao = entry.cardId ? (cartoes || []).find((c) => c.id === entry.cardId) : null;
                     const fatura = cartao && entry.faturaMes ? ` de ${monthLabelLong(entry.faturaMes).toLowerCase()}` : "";
                     if (isPaid) {
+                      const deOnde = entry.pagoDe ? ` com dinheiro da conta ${(contas.find((b) => b.key === entry.pagoDe) || { nome: entry.pagoDe }).nome}` : "";
                       return cartao
-                        ? `Pago. Essa compra estava na fatura${fatura} do cartão ${cartao.nome} e a fatura já foi paga.`
-                        : `Pago${entry.pagoDe ? ` com dinheiro da conta ${(contas.find((b) => b.key === entry.pagoDe) || { nome: entry.pagoDe }).nome}` : ""}. Esse dinheiro já saiu e entra nos gastos do mês.`;
+                        ? `Pago${deOnde}. Essa compra estava na fatura${fatura} do cartão ${cartao.nome} e a fatura já foi paga.`
+                        : `Pago${deOnde}. Esse dinheiro já saiu e entra nos gastos do mês.`;
                     }
                     return cartao
                       ? `Ainda não pago. Vai na fatura${fatura} do cartão ${cartao.nome} e fica em "A pagar no mês" até você pagar a fatura.`

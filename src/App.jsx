@@ -654,6 +654,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           updateDoc(doc(db, "households", householdId, "lancamentos", e.id), {
             status: "pago",
             pagoEm: hojeISO(),
+            pagoEmTs: Date.now(),
             pagoDe: conta || deleteField(),
           })
         )
@@ -1219,6 +1220,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       await updateDoc(doc(db, "households", householdId, "lancamentos", id), {
         status: newStatus,
         pagoEm: newStatus === "pago" ? hojeISO() : deleteField(),
+        pagoEmTs: newStatus === "pago" ? Date.now() : deleteField(),
         pagoDe: newStatus === "pago" && pagoDe ? pagoDe : deleteField(),
       });
 

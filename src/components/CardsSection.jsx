@@ -133,7 +133,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
     setBusy(true);
     await Promise.all(
       faturaPagar.abertas.map((c) =>
-        updateDoc(doc(db, "households", householdId, "lancamentos", c.id), { status: "pago", pagoEm: hojePago(), pagoDe: conta || deleteField() })
+        updateDoc(doc(db, "households", householdId, "lancamentos", c.id), { status: "pago", pagoEm: hojePago(), pagoEmTs: Date.now(), pagoDe: conta || deleteField() })
       )
     );
     setBusy(false);
