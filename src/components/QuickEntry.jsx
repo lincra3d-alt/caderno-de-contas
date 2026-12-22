@@ -1,17 +1,19 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
-import { Mic, MicOff, Zap, ScanText, Loader2, Users, SlidersHorizontal, CreditCard, CalendarDays, Tag, Repeat, CheckCircle2, Circle } from "lucide-react";
-import { parseRapido, criarReconhecimentoVoz } from "../lib/quickParse";
+import { Mic, MicOff, Zap, Camera, Users, ExternalLink, SlidersHorizontal, CreditCard, CalendarDays, Tag, Repeat, CheckCircle2, Circle } from "lucide-react";
+import { parseRapido, criarReconhecimentoVoz, sugerirCategoria } from "../lib/quickParse";
 import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
 import { faturaPrevista } from "../lib/fatura";
 import { PiggyBank } from "lucide-react";
 import BancoLogo from "./BancoLogo";
 import { infoBanco } from "../lib/bancos";
-import { lerDocumento, fraseDoDocumento } from "../lib/notaFiscal";
+import { fraseDoDocumento } from "../lib/notaFiscal";
+import { pistaDaAtividade } from "../lib/qrNota";
+import LerNotaDialog from "./LerNotaDialog";
 
 const EXEMPLOS = ["almoço 45 no crédito nubank", "geladeira 280 parcela 5 de 10 nubank", "mercado 80 no débito itaú", "recebi salário 3200 no itaú", "guardei 200 no cofrinho nubank", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
 
 // Lançamento em uma linha: a pessoa escreve ou fala e o app preenche o resto.
-export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos = [], regras, onSave, onDetalhar, autoFocus = false }) {
+export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos = [], regras, onSave, onDetalhar, onImportarExtrato, autoFocus = false }) {
   const [texto, setTexto] = useState("");
   const [ouvindo, setOuvindo] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -22,19 +24,28 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
   // Quando o fechamento empurra a compra para a fatura seguinte, a pessoa pode
   // trazer de volta para a fatura do mês da data com um toque.
   const [usarMesDaData, setUsarMesDaData] = useState(false);
-  // Leitura de nota fiscal, cupom ou recibo (foto, PDF ou XML).
-  const arquivoRef = useRef(null);
+  // Leitura de nota fiscal, cupom ou recibo (QR Code, foto, PDF ou XML).
   const inputRef = useRef(null);
-  const [lendo, setLendo] = useState(null);
-  // Itens da última nota lida, para separar na divisão da compra.
-  const [itensNota, setItensNota] = useState([]);
+  const [lerNotaAberto, setLerNotaAberto] = useState(false);
+  // Categoria sugerida pela atividade da loja (vinda do CNPJ da nota).
+  const [categoriaDaLoja, setCategoriaDaLoja] = useState(null);
+  // Última nota lida: itens (para a divisão e para guardar na compra), link
+  // da Sefaz e taxas. Some quando a frase é apagada ou lançada.
+  const [nota, setNota] = useState(null);
+  const itensNota = nota?.itens || [];
+  const [notaDialogo, setNotaDialogo] = useState("camera");
 
   useEffect(() => {
     const t = setInterval(() => setExemplo((i) => (i + 1) % EXEMPLOS.length), 3500);
     return () => clearInterval(t);
   }, []);
 
-  const r = useMemo(() => (texto.trim() ? parseRapido(texto, { categories, cartoes, bancos, cofrinhos, regras }) : null), [texto, categories, cartoes, bancos, cofrinhos, regras]);
+  const r = useMemo(() => {
+    if (!texto.trim()) return null;
+    const lido = parseRapido(texto, { categories, cartoes, bancos, cofrinhos, regras });
+    if (categoriaDaLoja && lido.type === "despesa" && (!lido.category || lido.category === "Outros")) return { ...lido, category: categoriaDaLoja };
+    return lido;
+  }, [texto, categories, cartoes, bancos, cofrinhos, regras, categoriaDaLoja]);
   const cartao = r?.cardId ? cartoes.find((c) => c.id === r.cardId) : null;
   const cofrinho = r?.cofrinhoId ? cofrinhos.find((c) => c.id === r.cofrinhoId) : null;
   const bancoConta = !cartao && r?.banco ? bancos.find((b) => b.key === r.banco) || infoBanco(r.banco) : null;
@@ -67,46 +78,53 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
     rec.start();
   }
 
-  async function lerArquivo(ev) {
-    const arquivo = ev.target.files?.[0];
-    ev.target.value = "";
-    if (!arquivo || lendo) return;
-    setAviso(null);
-    setLendo({ etapa: "Abrindo o arquivo...", progresso: 0 });
-    try {
-      const doc = await lerDocumento(arquivo, (etapa, progresso) => setLendo({ etapa, progresso }));
-      if (!doc.valor && !doc.nome) {
-        setAviso({ ok: false, text: "Não consegui ler esse documento. Tente uma foto mais nítida, de frente e com boa luz." });
-        return;
-      }
-      setTexto(fraseDoDocumento(doc));
-      setItensNota(doc.itens || []);
-      setAviso({
-        ok: true,
-        info: true,
-        text: doc.valor
-          ? `Lido ${doc.tipoDoc === "recibo" ? "do recibo" : "da nota"}. Confira o nome, o valor e a forma de pagamento antes de lançar.`
+  function aplicarNota(doc) {
+    setLerNotaAberto(false);
+    setTexto(fraseDoDocumento(doc));
+    setNota({
+      itens: doc.itens || [],
+      url: doc.url || null,
+      chave: doc.chave || null,
+      outrasDespesas: doc.outrasDespesas || 0,
+      descontos: doc.descontos || 0,
+      pagamento: doc.pagamento || null,
+    });
+    const pista = pistaDaAtividade(doc.atividade);
+    setCategoriaDaLoja(pista ? sugerirCategoria(pista, categories, regras) : null);
+    const origem = doc.tipoDoc === "sefaz" ? "da Sefaz" : doc.tipoDoc === "qr" ? "do QR Code" : doc.tipoDoc === "recibo" ? "do recibo" : "da nota";
+    const qtd = doc.itens?.length ? ` com ${doc.itens.length} ${doc.itens.length === 1 ? "item" : "itens"}` : "";
+    setAviso({
+      ok: true,
+      info: true,
+      text: doc.valor
+        ? `Nota lida ${origem}${qtd}. Confira e escolha o cartão, se precisar.`
+        : doc.tipoDoc === "qr"
+          ? "Li o QR Code, mas a Sefaz não respondeu ao app. Abra a nota na Sefaz e use Colar da Sefaz para trazer o valor e os itens."
           : "Não achei o valor total. Digite o valor na frase antes de lançar.",
-      });
-      setTimeout(() => inputRef.current?.focus(), 0);
-    } catch (err) {
-      console.error(err);
-      setAviso({ ok: false, text: err?.message && /XML/.test(err.message) ? err.message : "Não consegui ler esse arquivo. Confira a internet (na primeira leitura o app baixa o leitor de texto) e tente de novo." });
-    } finally {
-      setLendo(null);
-    }
+      link: doc.url || null,
+      colar: Boolean(doc.sefazFalhou),
+    });
+    setTimeout(() => inputRef.current?.focus(), 0);
+  }
+
+  // Troca a forma de pagamento no fim da frase lida da nota.
+  function trocarPagamento(trecho) {
+    const base = texto.replace(/\s+(no|na|em)\s+(cr[eé]dito|d[eé]bito|pix|dinheiro|cart[aã]o)\b.*$/i, "").trim();
+    setTexto(`${base} ${trecho}`);
   }
 
   async function salvar(e) {
     e?.preventDefault();
     if (!r?.valido || salvando) return;
     setSalvando(true);
-    const ok = await onSave(faturaFinal ? { ...r, faturaMes: faturaFinal } : r);
+    const comNota = nota ? { ...r, nota } : r;
+    const ok = await onSave(faturaFinal ? { ...comNota, faturaMes: faturaFinal } : comNota);
     setSalvando(false);
     if (ok) {
       setAviso({ ok: true, text: `${r.type === "receita" ? "Entrada" : "Saída"} "${r.desc}" de ${formatBRL(r.value)} lançada.` });
       setTexto("");
-      setItensNota([]);
+      setNota(null);
+      setCategoriaDaLoja(null);
       setUsarMesDaData(false);
     }
   }
@@ -136,24 +154,28 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           autoFocus={autoFocus}
           onChange={(e) => {
             setTexto(e.target.value);
-            if (!e.target.value.trim()) setItensNota([]);
+            if (!e.target.value.trim()) {
+              setNota(null);
+              setCategoriaDaLoja(null);
+            }
             setAviso(null);
           }}
           placeholder={`Ex: ${EXEMPLOS[exemplo]}`}
           style={{ fontSize: 15, padding: "12px 14px" }}
           aria-label="Lançamento rápido"
         />
-        <input ref={arquivoRef} type="file" accept="image/*,application/pdf,.pdf,.xml,text/xml,application/xml" onChange={lerArquivo} style={{ display: "none" }} />
         <button
           type="button"
-          onClick={() => arquivoRef.current?.click()}
-          disabled={Boolean(lendo)}
+          onClick={() => {
+            setNotaDialogo("camera");
+            setLerNotaAberto(true);
+          }}
           className="cdc-icon-btn"
           aria-label="Ler nota fiscal ou recibo"
-          title="Ler nota fiscal ou recibo (foto, PDF ou XML)"
-          style={{ width: 46, height: 46, flex: "0 0 auto", color: lendo ? "var(--teal)" : "var(--ink)" }}
+          title="Ler nota fiscal ou recibo: QR Code, foto, arquivo ou extrato"
+          style={{ width: 46, height: 46, flex: "0 0 auto" }}
         >
-          {lendo ? <Loader2 size={18} className="cdc-spin" /> : <ScanText size={18} />}
+          <Camera size={18} />
         </button>
         {vozDisponivel && (
           <button
@@ -171,15 +193,6 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           {salvando ? "Salvando..." : "Lançar"}
         </button>
       </div>
-
-      {lendo && (
-        <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: 13, color: "var(--teal)", fontWeight: 600, marginBottom: 6 }}>{lendo.etapa}</div>
-          <div style={{ height: 6, borderRadius: 999, background: "var(--paper)", border: "1px solid var(--line)", overflow: "hidden" }}>
-            <div style={{ width: `${Math.round((lendo.progresso || 0) * 100)}%`, height: "100%", background: "var(--teal)", transition: "width .3s" }} />
-          </div>
-        </div>
-      )}
 
       {ouvindo && <div style={{ marginTop: 8, fontSize: 13, color: "var(--expense)", fontWeight: 600 }}>Ouvindo... fale o gasto, o valor e o banco ou cartão.</div>}
 
@@ -209,7 +222,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           {r.type === "despesa" && r.repeticao === "unica" && (
             <button
               type="button"
-              onClick={() => onDetalhar(r, { itens: itensNota, dividir: true })}
+              onClick={() => onDetalhar(r, { ...nota, itens: itensNota, dividir: true })}
               style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: "auto", border: "none", background: "none", cursor: "pointer", color: "var(--teal)", fontSize: 12, fontWeight: 600, padding: 0 }}
               title={itensNota.length ? "Separar os itens da nota entre você e outras pessoas" : "Parte da compra é de outra pessoa"}
             >
@@ -218,10 +231,36 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           )}
           <button
             type="button"
-            onClick={() => onDetalhar(r, { itens: itensNota })}
+            onClick={() => onDetalhar(r, { ...nota, itens: itensNota })}
             style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: r.type === "despesa" && r.repeticao === "unica" ? 12 : "auto", border: "none", background: "none", cursor: "pointer", color: "var(--teal)", fontSize: 12, fontWeight: 600, padding: 0 }}
           >
             <SlidersHorizontal size={13} /> Ajustar detalhes
+          </button>
+        </div>
+      )}
+
+      {r && nota && r.type === "despesa" && cartoes.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+          <span style={{ fontSize: 12, color: "var(--ink-soft)", fontWeight: 600, marginRight: 2 }}>Pagou com:</span>
+          {cartoes.map((c) => {
+            const ativo = r.cardId === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => trocarPagamento(`no crédito ${c.nome}`)}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12, fontWeight: 600, padding: "4px 10px", borderRadius: 999, cursor: "pointer", background: ativo ? "var(--teal-soft)" : "var(--surface)", border: `1px solid ${ativo ? "var(--teal)" : "var(--line-strong)"}`, color: ativo ? "var(--teal)" : "var(--ink)" }}
+              >
+                <CreditCard size={12} /> {c.nome}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => trocarPagamento("no débito")}
+            style={{ fontSize: 12, fontWeight: 600, padding: "4px 10px", borderRadius: 999, cursor: "pointer", background: !r.cardId ? "var(--teal-soft)" : "var(--surface)", border: `1px solid ${!r.cardId ? "var(--teal)" : "var(--line-strong)"}`, color: !r.cardId ? "var(--teal)" : "var(--ink)" }}
+          >
+            Débito, pix ou dinheiro
           </button>
         </div>
       )}
@@ -243,7 +282,41 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
         </div>
       )}
 
-      {aviso && <div style={{ marginTop: 10, fontSize: 13, color: aviso.info ? "var(--ink-soft)" : aviso.ok ? "var(--income)" : "var(--expense)" }}>{aviso.text}</div>}
+      {aviso && (
+        <div style={{ marginTop: 10, fontSize: 13, color: aviso.info ? "var(--ink-soft)" : aviso.ok ? "var(--income)" : "var(--expense)" }}>
+          {aviso.text}
+          {aviso.link && (
+            <a href={aviso.link} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 8, color: "var(--teal)", fontWeight: 600, whiteSpace: "nowrap" }}>
+              Ver a nota na Sefaz <ExternalLink size={12} style={{ verticalAlign: "-1px" }} />
+            </a>
+          )}
+          {aviso.colar && (
+            <button
+              type="button"
+              onClick={() => {
+                setNotaDialogo("colar");
+                setLerNotaAberto(true);
+              }}
+              style={{ marginLeft: 10, border: "none", background: "none", padding: 0, cursor: "pointer", color: "var(--teal)", fontWeight: 600, fontSize: 13 }}
+            >
+              Colar da Sefaz
+            </button>
+          )}
+        </div>
+      )}
+
+      {lerNotaAberto && (
+        <LerNotaDialog
+          onClose={() => setLerNotaAberto(false)}
+          onResultado={aplicarNota}
+          modoInicial={notaDialogo}
+          linkSefaz={nota?.url || null}
+          onImportarExtrato={() => {
+            setLerNotaAberto(false);
+            onImportarExtrato?.();
+          }}
+        />
+      )}
     </form>
   );
 }

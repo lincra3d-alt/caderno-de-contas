@@ -17,17 +17,26 @@ export function novaPessoa(nome = "") {
   return { id: novoId(), nome, valor: "", quando: "fatura", data: "" };
 }
 
-// Valor de cada pessoa: a soma dos itens marcados para ela ou o valor digitado.
-export function valorDaPessoa(divisao, p) {
+// Quando o total pago é diferente da soma dos itens (taxa de serviço, outras
+// despesas ou desconto), a diferença é repartida na proporção dos itens.
+export function fatorDosItens(divisao, total) {
+  const soma = divisao.itens.reduce((s, i) => s + i.valor, 0);
+  if (!total || !soma || Math.abs(total - soma) < 0.01) return 1;
+  return total / soma;
+}
+
+// Valor de cada pessoa: a soma dos itens marcados para ela (com a parte dela
+// na taxa) ou o valor digitado.
+export function valorDaPessoa(divisao, p, total = 0) {
   const dosItens = divisao.itens.filter((i) => i.dono === p.id).reduce((s, i) => s + i.valor, 0);
-  if (dosItens > 0) return Math.round(dosItens * 100) / 100;
+  if (dosItens > 0) return Math.round(dosItens * fatorDosItens(divisao, total) * 100) / 100;
   return parseValorBR(p.valor);
 }
 
-export function pessoasValidas(divisao) {
+export function pessoasValidas(divisao, total = 0) {
   if (!divisao?.ativa) return [];
   return divisao.pessoas
-    .map((p) => ({ ...p, nome: p.nome.trim(), total: valorDaPessoa(divisao, p) }))
+    .map((p) => ({ ...p, nome: p.nome.trim(), total: valorDaPessoa(divisao, p, total) }))
     .filter((p) => p.nome && p.total > 0);
 }
 
@@ -53,7 +62,9 @@ export default function DivisaoCompra({ divisao, setDivisao, total, cartao, venc
     );
   }
 
-  const partes = divisao.pessoas.map((p) => ({ p, v: valorDaPessoa(divisao, p) }));
+  const partes = divisao.pessoas.map((p) => ({ p, v: valorDaPessoa(divisao, p, total) }));
+  const fator = fatorDosItens(divisao, total);
+  const somaItens = divisao.itens.reduce((s, i) => s + i.valor, 0);
   const dosOutros = partes.reduce((s, x) => s + x.v, 0);
   const minha = Math.round((total - dosOutros) * 100) / 100;
   const passou = total > 0 && dosOutros > total + 0.005;
@@ -84,7 +95,7 @@ export default function DivisaoCompra({ divisao, setDivisao, total, cartao, venc
               <label className="cdc-label">Parte dessa pessoa</label>
               {temItens ? (
                 <div className="cdc-input mono" style={{ fontWeight: 600, background: "var(--surface)" }} title="Soma dos itens marcados para essa pessoa">
-                  {formatBRL(valorDaPessoa(divisao, p))}
+                  {formatBRL(valorDaPessoa(divisao, p, total))}
                 </div>
               ) : (
                 <div style={{ position: "relative" }}>
@@ -152,8 +163,11 @@ export default function DivisaoCompra({ divisao, setDivisao, total, cartao, venc
               </div>
             ))}
           </div>
-          <div style={{ fontSize: 11, color: "var(--ink-faint)", marginTop: 4 }}>
-            Itens seus somam {formatBRL(meusItens)}. Confira os valores: a leitura da foto pode errar algum número.
+          <div style={{ fontSize: 11, color: "var(--ink-faint)", marginTop: 4, lineHeight: 1.5 }}>
+            Itens seus somam {formatBRL(meusItens)}.
+            {fator !== 1 &&
+              ` A compra deu ${formatBRL(total)} e os itens somam ${formatBRL(somaItens)}: a diferença de ${formatBRL(Math.abs(total - somaItens))} (${total > somaItens ? "taxa de serviço ou outras despesas" : "desconto"}) foi repartida na proporção dos itens de cada um.`}
+            {" "}Confira os valores: a leitura da foto pode errar algum número.
           </div>
         </div>
       )}

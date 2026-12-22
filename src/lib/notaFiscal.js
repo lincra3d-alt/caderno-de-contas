@@ -4,6 +4,8 @@
 // de texto (programa e idioma) são baixados na primeira vez.
 
 import { normalizar } from "./quickParse";
+import { interpretarQR, nomePeloCnpj, acharQR } from "./qrNota";
+import { interpretarHTMLNFCe } from "./paginaNFCe";
 
 const hojeISO = () => {
   const d = new Date();
@@ -237,6 +239,81 @@ async function prepararImagem(fonte) {
   return c;
 }
 
+// Busca a página da nota na Sefaz pelo servidor do app. A Sefaz pode recusar
+// (ela bloqueia alguns endereços); nesse caso devolve null.
+export async function consultarSefaz(url) {
+  if (!url) return null;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 15000);
+    const r = await fetch(`/.netlify/functions/nfce?url=${encodeURIComponent(url)}`, { signal: ctrl.signal });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    const j = await r.json().catch(() => null);
+    if (!j?.ok || !j.html) return null;
+    const doc = interpretarHTMLNFCe(j.html);
+    return doc && (doc.valor || doc.itens.length) ? { ...doc, url } : null;
+  } catch {
+    return null;
+  }
+}
+
+// QR Code: tenta trazer a nota completa da Sefaz (loja, itens, total). Se a
+// Sefaz recusar, fica com o que o próprio QR traz: loja pelo CNPJ, data e, às
+// vezes, o valor.
+export async function lerQR(conteudo, aoProgredir) {
+  const qr = interpretarQR(conteudo);
+  if (!qr) return null;
+  aoProgredir?.("Buscando a nota na Sefaz...", 0.4);
+  const [sefaz, loja] = await Promise.all([consultarSefaz(qr.url), nomePeloCnpj(qr.cnpj)]);
+  if (sefaz) return { ...sefaz, nome: sefaz.nome || (loja?.nome ? limparNome(loja.nome) : null), atividade: loja?.atividade || "", chave: qr.chave };
+  return {
+    nome: loja?.nome ? limparNome(loja.nome) : null,
+    atividade: loja?.atividade || "",
+    valor: qr.valor,
+    data: qr.data,
+    pagamento: null,
+    tipoDoc: "qr",
+    itens: [],
+    url: qr.url,
+    chave: qr.chave,
+    sefazFalhou: Boolean(qr.url),
+  };
+}
+
+async function carregarImagem(arquivo) {
+  const bmp = await createImageBitmap(arquivo);
+  const c = document.createElement("canvas");
+  c.width = bmp.width;
+  c.height = bmp.height;
+  c.getContext("2d").drawImage(bmp, 0, 0);
+  return c;
+}
+
+// Foto da nota: procura o QR Code e lê o texto. O QR acerta a loja e a data;
+// o texto traz o total, os itens e a forma de pagamento.
+export async function lerFoto(fonte, aoProgredir) {
+  const canvas = fonte instanceof HTMLCanvasElement ? fonte : await carregarImagem(fonte);
+  aoProgredir?.("Procurando o QR Code...", 0.03);
+  const conteudoQR = await acharQR(canvas).catch(() => null);
+  const [doQR, texto] = await Promise.all([conteudoQR ? lerQR(conteudoQR) : null, lerImagem(canvas, aoProgredir)]);
+  const doTexto = interpretarTexto(texto);
+  if (!doQR) return { ...doTexto, texto };
+  // A Sefaz respondeu: dados exatos, melhores que a leitura da foto.
+  if (doQR.tipoDoc === "sefaz") return doQR;
+  return {
+    ...doTexto,
+    nome: doQR.nome || doTexto.nome,
+    atividade: doQR.atividade,
+    valor: doQR.valor || doTexto.valor,
+    data: doQR.data || doTexto.data,
+    url: doQR.url,
+    chave: doQR.chave,
+    sefazFalhou: doQR.sefazFalhou,
+    texto,
+  };
+}
+
 async function lerImagem(fonte, aoProgredir) {
   const { createWorker } = await import("tesseract.js");
   aoProgredir?.("Preparando o leitor de texto...", 0.05);
@@ -294,8 +371,11 @@ export async function lerDocumento(arquivo, aoProgredir) {
     if (!r) throw new Error("Esse XML não parece ser de uma nota fiscal eletrônica.");
     return r;
   }
-  const texto = nome.endsWith(".pdf") || tipo === "application/pdf" ? await lerPDF(arquivo, aoProgredir) : await lerImagem(arquivo, aoProgredir);
-  return { ...interpretarTexto(texto), texto };
+  if (nome.endsWith(".pdf") || tipo === "application/pdf") {
+    const texto = await lerPDF(arquivo, aoProgredir);
+    return { ...interpretarTexto(texto), texto };
+  }
+  return lerFoto(arquivo, aoProgredir);
 }
 
 // Monta a frase do lançamento rápido, para a pessoa revisar e editar antes de

@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash, Clock } from "lucide-react";
+import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash, Clock, Receipt } from "lucide-react";
 import { db, auth } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
 import { formatBRL, formatDateFull, formatDateShort, monthLabelLong, monthLabel } from "../lib/theme";
+import ItensNotaDialog from "./ItensNotaDialog";
 import CategoryIcon from "../lib/categoryIcons";
 import SalarioConfig from "./SalarioConfig";
 import { configDoGrupo, configAtiva, brutoDe } from "../lib/salario";
@@ -47,6 +48,7 @@ function ScopePicker({ value, onChange, label }) {
 }
 
 export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed, onSalvarSalario, onMudarRegra, contas = [] }) {
+  const [verItens, setVerItens] = useState(false);
   const [shareState, setShareState] = useState("idle"); // idle | busy | copied | error
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -395,6 +397,18 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
             >
               {entry.type === "receita" ? "+" : "−"}{formatBRL(entry.amount)}
             </div>
+
+            {(entry.notaItens?.length > 0 || entry.notaUrl) && (
+              <button
+                type="button"
+                className="cdc-btn-ghost"
+                onClick={() => setVerItens(true)}
+                style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", justifyContent: "center", marginBottom: 14 }}
+              >
+                <Receipt size={15} /> {entry.notaItens?.length ? `Ver os ${entry.notaItens.length} itens da nota` : "Ver a nota fiscal"}
+              </button>
+            )}
+            {verItens && <ItensNotaDialog entry={entry} onClose={() => setVerItens(false)} />}
 
             {entry.divisaoId && (() => {
               const ligados = (allEntries || []).filter((e) => e.divisaoId === entry.divisaoId && e.id !== entry.id);

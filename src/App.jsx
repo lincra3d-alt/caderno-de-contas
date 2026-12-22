@@ -222,6 +222,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [alsoAddTo, setAlsoAddTo] = useState(() => new Set());
   // Divisão da compra com outras pessoas (e itens lidos da nota, se houver).
   const [divisao, setDivisao] = useState(() => divisaoVazia());
+  // Nota lida no lançamento rápido e levada para o formulário completo.
+  const [notaForm, setNotaForm] = useState(null);
   const [cardId, setCardId] = useState("");
   // Banco da conta (débito ou Pix) quando o gasto não foi no cartão.
   const [contaBanco, setContaBanco] = useState("");
@@ -803,7 +805,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         : null,
       targets: [householdId, ...Array.from(alsoAddTo)],
     };
-    const dividir = type === "despesa" && repeticao === "unica" ? pessoasValidas(divisao) : [];
+    const dividir = type === "despesa" && repeticao === "unica" ? pessoasValidas(divisao, value) : [];
+    if (type === "despesa" && repeticao === "unica" && notaForm) dados.extras = extrasDaNota(notaForm);
     if (dividir.length) {
       const dosOutros = dividir.reduce((s, p) => s + p.total, 0);
       if (dosOutros > value + 0.005) {
@@ -811,6 +814,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         return;
       }
       dados.extras = {
+        ...(dados.extras || {}),
         divisaoId: `div-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         divididoCom: dividir.map((p) => ({ nome: p.nome, valor: p.total })),
       };
@@ -831,6 +835,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setAlsoAddTo(new Set());
     setCategoriaManual(false);
     setDivisao(divisaoVazia());
+    setNotaForm(null);
     const msg = explicarLancamento(dados);
     setLancadoMsg(
       dividir.length
@@ -962,9 +967,22 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       : `${nome}: conta de ${valor} a pagar. Fica em "A pagar no mês" até você marcar como paga.`;
   }
 
+  // Itens e link da nota ficam guardados na compra, para consultar depois.
+  function extrasDaNota(nota) {
+    if (!nota || (!nota.itens?.length && !nota.url)) return {};
+    return {
+      ...(nota.itens?.length ? { notaItens: nota.itens.slice(0, 300).map((i) => ({ desc: i.desc, valor: i.valor, ...(i.qtd ? { qtd: i.qtd } : {}) })) } : {}),
+      ...(nota.url ? { notaUrl: nota.url } : {}),
+      ...(nota.chave ? { notaChave: nota.chave } : {}),
+      ...(nota.outrasDespesas ? { notaOutras: nota.outrasDespesas } : {}),
+      ...(nota.descontos ? { notaDescontos: nota.descontos } : {}),
+    };
+  }
+
   async function salvarRapido(r) {
     if (!householdId) return false;
     if (r.repeticao === "unica" && !confirmarSeRepetido(r)) return false;
+    if (r.nota && r.repeticao === "unica") r = { ...r, extras: extrasDaNota(r.nota) };
     const ok = await salvarLancamento(r);
     if (ok) setLancadoMsg(explicarLancamento(r));
     return ok;
@@ -974,6 +992,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   function detalharRapido(r, doc = null) {
     const nova = divisaoVazia(doc?.itens || []);
     setDivisao(doc?.dividir ? { ...nova, ativa: true, pessoas: [novaPessoa()] } : nova);
+    setNotaForm(doc && (doc.itens?.length || doc.url) ? doc : null);
     setDesc(r.desc);
     setAmount(r.value ? String(r.value).replace(".", ",") : "");
     setType(r.type);
@@ -1453,7 +1472,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           <>
             {aba === "caderno" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} />
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => setImportAberto(true)} />
 
             <div className="cdc-kpis">
               <div className="cdc-card cdc-kpi" style={{ background: "var(--ink)", borderColor: "var(--ink)", color: "var(--cream)" }}>
@@ -1601,14 +1620,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
             {aba === "lancar" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} autoFocus />
-            <button onClick={() => setImportAberto(true)} className="cdc-card" style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "14px 18px", marginBottom: 20, cursor: "pointer", textAlign: "left", font: "inherit", color: "inherit" }}>
-              <span className="cdc-kpi-icon" style={{ background: "var(--teal-soft)", color: "var(--teal)" }}><Upload size={17} /></span>
-              <span style={{ flex: 1 }}>
-                <strong style={{ display: "block", fontSize: 14 }}>Importar extrato do banco</strong>
-                <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>Traga vários lançamentos de uma vez com um arquivo OFX ou CSV. Repetidos são detectados.</span>
-              </span>
-            </button>
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => setImportAberto(true)} autoFocus />
             {lancadoMsg && (
               <div className="cdc-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 16px", marginBottom: 16, fontSize: 14, color: "var(--income)", borderColor: "rgba(31,138,99,0.3)", background: "rgba(31,138,99,0.06)" }}>
                 <span style={{ display: "flex", alignItems: "center", gap: 8 }}><CheckCircle size={16} /> {lancadoMsg}</span>
