@@ -134,6 +134,8 @@ export const globalStyle = `
   .cdc-dialog-body { padding: 20px 22px 22px; }
   @keyframes cdcFade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes cdcRise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes cdcSpin { to { transform: rotate(360deg); } }
+  .cdc-spin { animation: cdcSpin 0.9s linear infinite; }
 
   /* Celular */
   .cdc-mobilebar, .cdc-bottomnav, .cdc-scrim { display: none; }

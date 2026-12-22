@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash, Clock } from "lucide-react";
 import { db, auth } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
-import { formatBRL, formatDateFull, monthLabelLong, monthLabel } from "../lib/theme";
+import { formatBRL, formatDateFull, formatDateShort, monthLabelLong, monthLabel } from "../lib/theme";
 import CategoryIcon from "../lib/categoryIcons";
 import SalarioConfig from "./SalarioConfig";
 import { configDoGrupo, configAtiva, brutoDe } from "../lib/salario";
@@ -395,6 +395,39 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
             >
               {entry.type === "receita" ? "+" : "−"}{formatBRL(entry.amount)}
             </div>
+
+            {entry.divisaoId && (() => {
+              const ligados = (allEntries || []).filter((e) => e.divisaoId === entry.divisaoId && e.id !== entry.id);
+              if (entry.type === "despesa") {
+                const aReceber = ligados.filter((e) => e.type === "receita");
+                const dosOutros = aReceber.reduce((s, e) => s + e.amount, 0);
+                return (
+                  <div style={{ border: "1px solid var(--line-strong)", borderRadius: 12, padding: 12, marginBottom: 16, fontSize: 13 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 6 }}>COMPRA DIVIDIDA</div>
+                    {aReceber.map((e) => (
+                      <div key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "3px 0" }}>
+                        <span>{e.devedor}</span>
+                        <span>
+                          <strong className="mono" style={{ color: "var(--income)" }}>{formatBRL(e.amount)}</strong>
+                          <span style={{ color: "var(--ink-soft)", marginLeft: 6 }}>{(e.status || "pago") === "pago" ? "já pagou" : `a receber ${formatDateShort(e.date)}`}</span>
+                        </span>
+                      </div>
+                    ))}
+                    {aReceber.length === 0 && <div style={{ color: "var(--ink-soft)" }}>As partes a receber foram apagadas.</div>}
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingTop: 6, marginTop: 4, borderTop: "1px dashed var(--line)" }}>
+                      <span>Sua parte</span>
+                      <strong className="mono">{formatBRL(Math.max(0, entry.amount - dosOutros))}</strong>
+                    </div>
+                  </div>
+                );
+              }
+              const compra = ligados.find((e) => e.type === "despesa");
+              return (
+                <div style={{ border: "1px solid var(--line-strong)", borderRadius: 12, padding: 12, marginBottom: 16, fontSize: 13 }}>
+                  {entry.devedor} te deve essa parte{compra ? ` da compra "${compra.desc}" de ${formatBRL(compra.amount)} (${formatDateShort(compra.date)})` : " de uma compra dividida"}. Quando receber, toque em Já caiu.
+                </div>
+              );
+            })()}
 
             {entry.type === "despesa" ? (
               <div style={{ border: `1px solid ${isPaid ? "rgba(31,138,99,0.35)" : "rgba(192,71,46,0.35)"}`, background: isPaid ? "rgba(31,138,99,0.07)" : "rgba(192,71,46,0.06)", borderRadius: 12, padding: 14, marginBottom: 16 }}>

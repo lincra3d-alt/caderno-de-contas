@@ -17,6 +17,7 @@ import CadernosBar from "./components/CadernosBar";
 import SharedNotebookView from "./components/SharedNotebookView";
 import QuickEntry from "./components/QuickEntry";
 import ImportDialog from "./components/ImportDialog";
+import DivisaoCompra, { divisaoVazia, pessoasValidas, novaPessoa } from "./components/DivisaoCompra";
 import DevoAteData from "./components/DevoAteData";
 import SalarioResumo from "./components/SalarioResumo";
 import SaldoContasDialog from "./components/SaldoContasDialog";
@@ -219,6 +220,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [alsoAddTo, setAlsoAddTo] = useState(() => new Set());
+  // Divisão da compra com outras pessoas (e itens lidos da nota, se houver).
+  const [divisao, setDivisao] = useState(() => divisaoVazia());
   const [cardId, setCardId] = useState("");
   // Banco da conta (débito ou Pix) quando o gasto não foi no cartão.
   const [contaBanco, setContaBanco] = useState("");
@@ -547,6 +550,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       .filter((e) => e.type === "receita" && (e.status || "pago") === "pendente" && e.date <= hoje)
       .sort((a, b) => a.date.localeCompare(b.date));
   }, [visibleEntries]);
+  // Pessoas que já dividiram compras com você, para sugerir o nome.
+  const nomesDevedores = useMemo(
+    () => Array.from(new Set(entries.filter((e) => e.devedor).map((e) => e.devedor))).slice(0, 20),
+    [entries]
+  );
   const proximaEntrada = useMemo(() => {
     const hoje = hojeISO();
     return visibleEntries
@@ -667,7 +675,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function salvarLancamento(d) {
-    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, fimRecorrencia: fimRec = "", regraDia = null, targets = [householdId] } = d;
+    const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, fimRecorrencia: fimRec = "", regraDia = null, targets = [householdId], extras = {} } = d;
     const noCartao = tipo === "despesa" && cartaoId && cartoes.some((c) => c.id === cartaoId);
     const status = tipo === "despesa" ? (pago && !noCartao ? "pago" : "pendente") : "pago";
 
@@ -759,6 +767,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               amount: value,
               date: data,
               ...faturaDoMesDe(0),
+              ...(hid === householdId ? extras : {}),
             })
           )
         );
@@ -794,9 +803,22 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         : null,
       targets: [householdId, ...Array.from(alsoAddTo)],
     };
+    const dividir = type === "despesa" && repeticao === "unica" ? pessoasValidas(divisao) : [];
+    if (dividir.length) {
+      const dosOutros = dividir.reduce((s, p) => s + p.total, 0);
+      if (dosOutros > value + 0.005) {
+        window.alert("A parte das outras pessoas passou do valor da compra. Confira os valores da divisão.");
+        return;
+      }
+      dados.extras = {
+        divisaoId: `div-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        divididoCom: dividir.map((p) => ({ nome: p.nome, valor: p.total })),
+      };
+    }
     if (repeticao === "unica" && !confirmarSeRepetido(dados)) return;
     const ok = await salvarLancamento(dados);
     if (!ok) return;
+    if (dividir.length) await salvarDivisao(dados, dividir);
     setDesc("");
     setAmount("");
     setRepeticao("unica");
@@ -808,7 +830,50 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setJaPago(false);
     setAlsoAddTo(new Set());
     setCategoriaManual(false);
-    setLancadoMsg(explicarLancamento(dados));
+    setDivisao(divisaoVazia());
+    const msg = explicarLancamento(dados);
+    setLancadoMsg(
+      dividir.length
+        ? `${msg} ${dividir.map((p) => `${p.nome} te deve ${formatBRL(p.total)}`).join(", ")}: ${dividir.length === 1 ? "ficou" : "ficaram"} como a receber.`
+        : msg
+    );
+  }
+
+  // Data em que a pessoa combinou de devolver a parte dela.
+  function dataDaDevolucao(p, d) {
+    if (p.quando === "pago") return hojeISO();
+    if (p.quando === "data" && p.data) return p.data;
+    const cartao = d.cardId ? cartoes.find((c) => c.id === d.cardId) : null;
+    if (!cartao) return hojeISO();
+    return vencimentoDaFatura(d.faturaMes || faturaPrevista(d.date, "unica", cartao), cartao);
+  }
+
+  // Cada pessoa da divisão vira uma entrada a receber, ligada à compra.
+  async function salvarDivisao(d, pessoas) {
+    const noCartao = Boolean(d.cardId);
+    try {
+      await Promise.all(
+        pessoas.map((p) =>
+          addDoc(collection(db, "households", householdId, "lancamentos"), {
+            type: "receita",
+            category: categories.includes("Outros") ? "Outros" : d.category,
+            status: p.quando === "pago" ? "pago" : "pendente",
+            addedBy: user.uid,
+            authorName: user.displayName,
+            authorPhoto: user.photoURL,
+            ...(!noCartao && d.banco ? { banco: d.banco } : {}),
+            desc: `${p.nome}: parte de ${d.desc.trim()}`,
+            amount: p.total,
+            date: dataDaDevolucao(p, d),
+            devedor: p.nome,
+            divisaoId: d.extras.divisaoId,
+          })
+        )
+      );
+    } catch (err) {
+      console.error(err);
+      setSaveError(true);
+    }
   }
 
   // Grava as linhas revisadas do extrato. Conta corrente entra paga; fatura de
@@ -906,7 +971,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   // Leva o que foi digitado no lançamento rápido para o formulário completo.
-  function detalharRapido(r) {
+  function detalharRapido(r, doc = null) {
+    const nova = divisaoVazia(doc?.itens || []);
+    setDivisao(doc?.dividir ? { ...nova, ativa: true, pessoas: [novaPessoa()] } : nova);
     setDesc(r.desc);
     setAmount(r.value ? String(r.value).replace(".", ",") : "");
     setType(r.type);
@@ -944,7 +1011,14 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       }
     }
     try {
-      const alvos = alvo ? alvosDoEscopo(alvo, escopo) : [{ id }];
+      let alvos = alvo ? alvosDoEscopo(alvo, escopo) : [{ id }];
+      // Compra dividida: as partes que ainda estão a receber podem sair junto.
+      if (alvo?.type === "despesa" && alvo.divisaoId) {
+        const partes = entries.filter((e) => e.divisaoId === alvo.divisaoId && e.type === "receita" && (e.status || "pago") === "pendente");
+        if (partes.length && window.confirm(`Essa compra foi dividida. Apagar também o que ${partes.map((e) => e.devedor).join(", ")} ainda ia te pagar (${formatBRL(partes.reduce((s, e) => s + e.amount, 0))})?`)) {
+          alvos = [...alvos, ...partes];
+        }
+      }
       await Promise.all(
         alvos.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id)))
       );
@@ -1879,6 +1953,18 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                       )}
                     </div>
                   </div>
+                )}
+
+                {type === "despesa" && repeticao === "unica" && (
+                  <DivisaoCompra
+                    divisao={divisao}
+                    setDivisao={setDivisao}
+                    total={parseValorBR(amount)}
+                    cartao={cartaoDoForm}
+                    vencimento={cartaoDoForm ? vencimentoDaFatura(faturaEscolhida || faturaPrevista(date, "unica", cartaoDoForm), cartaoDoForm) : hojeISO()}
+                    hoje={hojeISO()}
+                    nomesSugeridos={nomesDevedores}
+                  />
                 )}
 
                 {otherHouseholds.length > 0 && (

@@ -1,11 +1,12 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
-import { Mic, MicOff, Zap, SlidersHorizontal, CreditCard, CalendarDays, Tag, Repeat, CheckCircle2, Circle } from "lucide-react";
+import { Mic, MicOff, Zap, ScanText, Loader2, Users, SlidersHorizontal, CreditCard, CalendarDays, Tag, Repeat, CheckCircle2, Circle } from "lucide-react";
 import { parseRapido, criarReconhecimentoVoz } from "../lib/quickParse";
 import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
 import { faturaPrevista } from "../lib/fatura";
 import { PiggyBank } from "lucide-react";
 import BancoLogo from "./BancoLogo";
 import { infoBanco } from "../lib/bancos";
+import { lerDocumento, fraseDoDocumento } from "../lib/notaFiscal";
 
 const EXEMPLOS = ["almoço 45 no crédito nubank", "geladeira 280 parcela 5 de 10 nubank", "mercado 80 no débito itaú", "recebi salário 3200 no itaú", "guardei 200 no cofrinho nubank", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
 
@@ -21,6 +22,12 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
   // Quando o fechamento empurra a compra para a fatura seguinte, a pessoa pode
   // trazer de volta para a fatura do mês da data com um toque.
   const [usarMesDaData, setUsarMesDaData] = useState(false);
+  // Leitura de nota fiscal, cupom ou recibo (foto, PDF ou XML).
+  const arquivoRef = useRef(null);
+  const inputRef = useRef(null);
+  const [lendo, setLendo] = useState(null);
+  // Itens da última nota lida, para separar na divisão da compra.
+  const [itensNota, setItensNota] = useState([]);
 
   useEffect(() => {
     const t = setInterval(() => setExemplo((i) => (i + 1) % EXEMPLOS.length), 3500);
@@ -60,6 +67,36 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
     rec.start();
   }
 
+  async function lerArquivo(ev) {
+    const arquivo = ev.target.files?.[0];
+    ev.target.value = "";
+    if (!arquivo || lendo) return;
+    setAviso(null);
+    setLendo({ etapa: "Abrindo o arquivo...", progresso: 0 });
+    try {
+      const doc = await lerDocumento(arquivo, (etapa, progresso) => setLendo({ etapa, progresso }));
+      if (!doc.valor && !doc.nome) {
+        setAviso({ ok: false, text: "Não consegui ler esse documento. Tente uma foto mais nítida, de frente e com boa luz." });
+        return;
+      }
+      setTexto(fraseDoDocumento(doc));
+      setItensNota(doc.itens || []);
+      setAviso({
+        ok: true,
+        info: true,
+        text: doc.valor
+          ? `Lido ${doc.tipoDoc === "recibo" ? "do recibo" : "da nota"}. Confira o nome, o valor e a forma de pagamento antes de lançar.`
+          : "Não achei o valor total. Digite o valor na frase antes de lançar.",
+      });
+      setTimeout(() => inputRef.current?.focus(), 0);
+    } catch (err) {
+      console.error(err);
+      setAviso({ ok: false, text: err?.message && /XML/.test(err.message) ? err.message : "Não consegui ler esse arquivo. Confira a internet (na primeira leitura o app baixa o leitor de texto) e tente de novo." });
+    } finally {
+      setLendo(null);
+    }
+  }
+
   async function salvar(e) {
     e?.preventDefault();
     if (!r?.valido || salvando) return;
@@ -69,6 +106,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
     if (ok) {
       setAviso({ ok: true, text: `${r.type === "receita" ? "Entrada" : "Saída"} "${r.desc}" de ${formatBRL(r.value)} lançada.` });
       setTexto("");
+      setItensNota([]);
       setUsarMesDaData(false);
     }
   }
@@ -94,15 +132,29 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           type="text"
           className="cdc-input"
           value={texto}
+          ref={inputRef}
           autoFocus={autoFocus}
           onChange={(e) => {
             setTexto(e.target.value);
+            if (!e.target.value.trim()) setItensNota([]);
             setAviso(null);
           }}
           placeholder={`Ex: ${EXEMPLOS[exemplo]}`}
           style={{ fontSize: 15, padding: "12px 14px" }}
           aria-label="Lançamento rápido"
         />
+        <input ref={arquivoRef} type="file" accept="image/*,application/pdf,.pdf,.xml,text/xml,application/xml" onChange={lerArquivo} style={{ display: "none" }} />
+        <button
+          type="button"
+          onClick={() => arquivoRef.current?.click()}
+          disabled={Boolean(lendo)}
+          className="cdc-icon-btn"
+          aria-label="Ler nota fiscal ou recibo"
+          title="Ler nota fiscal ou recibo (foto, PDF ou XML)"
+          style={{ width: 46, height: 46, flex: "0 0 auto", color: lendo ? "var(--teal)" : "var(--ink)" }}
+        >
+          {lendo ? <Loader2 size={18} className="cdc-spin" /> : <ScanText size={18} />}
+        </button>
         {vozDisponivel && (
           <button
             type="button"
@@ -119,6 +171,15 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           {salvando ? "Salvando..." : "Lançar"}
         </button>
       </div>
+
+      {lendo && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 13, color: "var(--teal)", fontWeight: 600, marginBottom: 6 }}>{lendo.etapa}</div>
+          <div style={{ height: 6, borderRadius: 999, background: "var(--paper)", border: "1px solid var(--line)", overflow: "hidden" }}>
+            <div style={{ width: `${Math.round((lendo.progresso || 0) * 100)}%`, height: "100%", background: "var(--teal)", transition: "width .3s" }} />
+          </div>
+        </div>
+      )}
 
       {ouvindo && <div style={{ marginTop: 8, fontSize: 13, color: "var(--expense)", fontWeight: 600 }}>Ouvindo... fale o gasto, o valor e o banco ou cartão.</div>}
 
@@ -145,10 +206,20 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
             chip(Repeat, r.parcelaAtual > 1 ? `parcelas ${r.parcelaAtual} a ${r.numParcelas} de ${formatBRL(r.value || 0)}` : `${r.numParcelas}x de ${formatBRL(r.value || 0)}`)}
           {r.repeticao === "fixa" && chip(Repeat, "todo mês")}
           {r.type === "despesa" && chip(r.jaPago ? CheckCircle2 : Circle, r.jaPago ? "já pago" : "a pagar", r.jaPago ? "var(--income)" : "var(--expense)")}
+          {r.type === "despesa" && r.repeticao === "unica" && (
+            <button
+              type="button"
+              onClick={() => onDetalhar(r, { itens: itensNota, dividir: true })}
+              style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: "auto", border: "none", background: "none", cursor: "pointer", color: "var(--teal)", fontSize: 12, fontWeight: 600, padding: 0 }}
+              title={itensNota.length ? "Separar os itens da nota entre você e outras pessoas" : "Parte da compra é de outra pessoa"}
+            >
+              <Users size={13} /> Dividir{itensNota.length ? ` ${itensNota.length} itens` : " com alguém"}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => onDetalhar(r)}
-            style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: "auto", border: "none", background: "none", cursor: "pointer", color: "var(--teal)", fontSize: 12, fontWeight: 600, padding: 0 }}
+            onClick={() => onDetalhar(r, { itens: itensNota })}
+            style={{ display: "inline-flex", alignItems: "center", gap: 5, marginLeft: r.type === "despesa" && r.repeticao === "unica" ? 12 : "auto", border: "none", background: "none", cursor: "pointer", color: "var(--teal)", fontSize: 12, fontWeight: 600, padding: 0 }}
           >
             <SlidersHorizontal size={13} /> Ajustar detalhes
           </button>
@@ -172,7 +243,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
         </div>
       )}
 
-      {aviso && <div style={{ marginTop: 10, fontSize: 13, color: aviso.ok ? "var(--income)" : "var(--expense)" }}>{aviso.text}</div>}
+      {aviso && <div style={{ marginTop: 10, fontSize: 13, color: aviso.info ? "var(--ink-soft)" : aviso.ok ? "var(--income)" : "var(--expense)" }}>{aviso.text}</div>}
     </form>
   );
 }
