@@ -12,6 +12,13 @@ export default function ItensNotaDialog({ entry, onClose }) {
 
   const itens = entry.notaItens || [];
   const soma = itens.reduce((s, i) => s + i.valor, 0);
+  // Resumo por dono, quando a compra foi dividida item a item.
+  const porDono = {};
+  for (const i of itens) {
+    const dono = i.dono || "Meu";
+    porDono[dono] = (porDono[dono] || 0) + i.valor;
+  }
+  const temDivisao = itens.some((i) => i.dono);
   const outras = entry.notaOutras || 0;
   const descontos = entry.notaDescontos || 0;
 
@@ -39,6 +46,11 @@ export default function ItensNotaDialog({ entry, onClose }) {
                   <span style={{ flex: 1, minWidth: 0 }}>
                     {it.desc}
                     {it.qtd && it.qtd !== 1 ? <span style={{ color: "var(--ink-faint)", marginLeft: 6 }}>x{String(it.qtd).replace(".", ",")}</span> : null}
+                    {it.dono ? (
+                      <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, color: "var(--teal)", border: "1px solid var(--teal)", borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap" }}>
+                        {it.dono}
+                      </span>
+                    ) : null}
                   </span>
                   <strong className="mono">{formatBRL(it.valor)}</strong>
                 </div>
@@ -64,6 +76,13 @@ export default function ItensNotaDialog({ entry, onClose }) {
                   <span>Total pago</span>
                   <span className="mono" style={{ color: "var(--expense)" }}>{formatBRL(entry.amount)}</span>
                 </div>
+                {temDivisao &&
+                  Object.entries(porDono).map(([dono, valor]) => (
+                    <div key={dono} style={{ display: "flex", justifyContent: "space-between", color: "var(--ink-soft)" }}>
+                      <span>{dono === "Meu" ? "Itens seus" : `Itens de ${dono}`}</span>
+                      <span className="mono">{formatBRL(valor)}</span>
+                    </div>
+                  ))}
               </div>
             </div>
           ) : (

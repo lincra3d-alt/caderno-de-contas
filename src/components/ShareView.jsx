@@ -46,7 +46,7 @@ export default function ShareView({ id }) {
       <div style={{ background: "var(--ink)", color: "var(--paper)" }}>
         <div style={{ maxWidth: 480, margin: "0 auto", padding: "28px 24px 20px" }}>
           <div className="mono" style={{ fontSize: 11, letterSpacing: "0.18em", opacity: 0.65, marginBottom: 6 }}>
-            ACOMPANHAMENTO DE COMPRA PARCELADA
+            {data.devedor ? `PARTE DE ${data.devedor.toUpperCase()} NA COMPRA` : "ACOMPANHAMENTO DE COMPRA PARCELADA"}
           </div>
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0, letterSpacing: "-0.01em" }}>{data.desc}</h1>
           {data.sharedByName && (
@@ -105,6 +105,27 @@ export default function ShareView({ id }) {
             );
           })}
         </div>
+
+        {data.itens?.length > 0 && (
+          <div className="cdc-card" style={{ marginTop: 22 }}>
+            <div style={{ padding: "12px 14px", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", borderBottom: "1px solid var(--line)" }}>
+              SEUS ITENS NESSA COMPRA
+            </div>
+            {data.itens.map((it, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderBottom: "1px dotted var(--line)", fontSize: 13 }}>
+                <span>
+                  {it.desc}
+                  {it.qtd && it.qtd !== 1 ? <span style={{ color: "var(--ink-faint)", marginLeft: 6 }}>x{String(it.qtd).replace(".", ",")}</span> : null}
+                </span>
+                <span className="mono" style={{ fontWeight: 600 }}>{formatBRL(it.valor)}</span>
+              </div>
+            ))}
+            <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 14px", fontSize: 13, fontWeight: 700 }}>
+              <span>Total dos seus itens</span>
+              <span className="mono">{formatBRL(data.itens.reduce((s, i) => s + i.valor, 0))}</span>
+            </div>
+          </div>
+        )}
 
         <div style={{ marginTop: 20, textAlign: "center", fontSize: 11, color: "var(--ink-soft)" }}>
           Página somente leitura · Caderno de Contas

@@ -12,6 +12,7 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
   const arquivoRef = useRef(null);
   const fotoRef = useRef(null);
   const ocupadoRef = useRef(false);
+  const notaParcialRef = useRef(null);
   const [camera, setCamera] = useState("abrindo"); // abrindo | ligada | indisponivel | negada
   const [lendo, setLendo] = useState(null);
   const [erro, setErro] = useState(null);
@@ -19,6 +20,9 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
   // "colar": a pessoa copia a página da nota na Sefaz e cola aqui.
   const [modo, setModo] = useState(modoInicial);
   const [colado, setColado] = useState("");
+  // QR lido mas a Sefaz recusou a consulta: guarda o que o QR trouxe e pede
+  // uma foto dos itens do cupom, sem sair do app.
+  const [notaParcial, setNotaParcial] = useState(null);
 
   function desligar() {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -65,14 +69,14 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
     let parar = false;
     const t = setInterval(async () => {
       const v = videoRef.current;
-      if (parar || ocupadoRef.current || !v || v.readyState < 2) return;
+      if (parar || ocupadoRef.current || notaParcialRef.current || !v || v.readyState < 2) return;
       ocupadoRef.current = true;
       try {
         const conteudo = await acharQR(v);
         if (conteudo && !parar) {
           if (interpretarQR(conteudo)) {
             parar = true;
-            await concluir((prog) => lerQR(conteudo, prog), "Li o QR Code. Buscando a nota...");
+            await concluir((prog) => lerQR(conteudo, prog), "Li o QR Code. Buscando a nota...", true);
             return;
           }
           setOutroQR(true);
@@ -88,12 +92,36 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
     };
   }, [camera]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function concluir(ler, etapa) {
+  async function concluir(ler, etapa, fotoSeSefazRecusar = false) {
     ocupadoRef.current = true;
     setErro(null);
     setLendo({ etapa, progresso: 0.1 });
     try {
-      const doc = await ler((e, p) => setLendo({ etapa: e, progresso: p }));
+      let doc = await ler((e, p) => setLendo({ etapa: e, progresso: p }));
+      // A Sefaz recusou a consulta automática: em vez de mandar a pessoa
+      // para o site dela copiar e colar, pede a foto dos itens do cupom
+      // aqui mesmo e junta com os dados que o QR já trouxe.
+      if (fotoSeSefazRecusar && doc?.sefazFalhou && !doc.itens?.length) {
+        notaParcialRef.current = doc;
+        setNotaParcial(doc);
+        setLendo(null);
+        ocupadoRef.current = false;
+        setErro(
+          `Li o QR Code${doc.nome ? ` de ${doc.nome}` : ""}, mas a Sefaz recusou a consulta automática dos itens. Enquadre os itens do cupom e toque em "Tirar foto dos itens" que eu leio daqui mesmo.`
+        );
+        return;
+      }
+      if (notaParcial && doc) {
+        doc = {
+          ...doc,
+          nome: notaParcial.nome || doc.nome,
+          valor: doc.valor || notaParcial.valor,
+          data: notaParcial.data || doc.data,
+          url: notaParcial.url,
+          chave: notaParcial.chave,
+          sefazFalhou: false,
+        };
+      }
       if (!doc || (!doc.valor && !doc.nome)) {
         setErro("Não consegui ler essa nota. Tente uma foto mais nítida, de frente e com boa luz.");
         setLendo(null);
@@ -234,7 +262,7 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
             <video ref={videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
             <div style={{ position: "absolute", inset: "18% 26%", border: "3px solid rgba(255,255,255,0.85)", borderRadius: 16, boxShadow: "0 0 0 2000px rgba(0,0,0,0.25)" }} />
             <div style={{ position: "absolute", left: 0, right: 0, bottom: 10, textAlign: "center", color: "#fff", fontSize: 13, fontWeight: 600, textShadow: "0 1px 3px rgba(0,0,0,0.6)" }}>
-              {camera === "abrindo" ? "Abrindo a câmera..." : lendo ? "" : outroQR ? "Esse QR Code não é de nota fiscal" : "Procurando o QR Code..."}
+              {camera === "abrindo" ? "Abrindo a câmera..." : lendo ? "" : notaParcial ? "Enquadre os itens do cupom" : outroQR ? "Esse QR Code não é de nota fiscal" : "Procurando o QR Code..."}
             </div>
             {lendo && (
               <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.55)", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 20, textAlign: "center" }}>
@@ -259,7 +287,12 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
 
           {erro && <div style={{ fontSize: 13, color: "var(--expense)" }}>{erro}</div>}
 
-          {opcao(Camera, "Tirar foto da nota", "Lê o total, os itens e a forma de pagamento", tirarFoto)}
+          {opcao(
+            Camera,
+            notaParcial ? "Tirar foto dos itens" : "Tirar foto da nota",
+            notaParcial ? "Lê os itens do cupom e junta com o QR Code já lido" : "Lê o total, os itens e a forma de pagamento",
+            tirarFoto
+          )}
           {opcao(FileUp, "Escolher arquivo", "Foto, PDF ou XML da nota fiscal", () => arquivoRef.current?.click())}
           {opcao(ClipboardPaste, "Colar a nota da Sefaz", "Abriu a nota no site da Sefaz? Copie a página e cole aqui", () => {
             desligar();

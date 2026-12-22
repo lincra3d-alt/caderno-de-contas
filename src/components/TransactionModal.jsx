@@ -197,6 +197,36 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     }
   }
 
+  // Link para a pessoa da divisão acompanhar a parte dela, com os itens
+  // que são dela na nota, o total e a data combinada.
+  async function handleShareDivisao(compra) {
+    setShareState("busy");
+    try {
+      const itens =
+        entry.itensDele?.length > 0
+          ? entry.itensDele
+          : (compra?.notaItens || []).filter((i) => i.dono === entry.devedor);
+      await setDoc(doc(db, "shares", entry.id), {
+        desc: compra?.desc || entry.desc,
+        devedor: entry.devedor || null,
+        installmentTotal: 1,
+        parcelaAmount: entry.amount,
+        parcelas: [{ index: 1, date: entry.date, status: entry.status || "pago" }],
+        ...(itens.length ? { itens } : {}),
+        sharedByName: entry.authorName || null,
+        ownerId: auth.currentUser?.uid || null,
+        updatedAt: Date.now(),
+      });
+      const url = `${window.location.origin}/share/${entry.id}`;
+      await navigator.clipboard.writeText(url);
+      setShareState("copied");
+      setTimeout(() => setShareState("idle"), 2500);
+    } catch (err) {
+      console.error(err);
+      setShareState("error");
+    }
+  }
+
   const secondaryBtn = {
     display: "flex",
     alignItems: "center",
@@ -439,6 +469,19 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               return (
                 <div style={{ border: "1px solid var(--line-strong)", borderRadius: 12, padding: 12, marginBottom: 16, fontSize: 13 }}>
                   {entry.devedor} te deve essa parte{compra ? ` da compra "${compra.desc}" de ${formatBRL(compra.amount)} (${formatDateShort(compra.date)})` : " de uma compra dividida"}. Quando receber, toque em Já caiu.
+                  <button
+                    type="button"
+                    className="cdc-btn-ghost"
+                    onClick={() => handleShareDivisao(compra)}
+                    disabled={shareState === "busy"}
+                    style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}
+                  >
+                    {shareState === "copied" ? <Check size={13} /> : <Share2 size={13} />}
+                    {shareState === "copied" ? "Link copiado!" : `Copiar link para ${entry.devedor || "a pessoa"} acompanhar`}
+                  </button>
+                  {shareState === "error" && (
+                    <div style={{ color: "var(--expense)", marginTop: 6 }}>Não foi possível gerar o link agora. Tente de novo.</div>
+                  )}
                 </div>
               );
             })()}

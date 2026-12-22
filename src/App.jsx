@@ -806,7 +806,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       targets: [householdId, ...Array.from(alsoAddTo)],
     };
     const dividir = type === "despesa" && repeticao === "unica" ? pessoasValidas(divisao, value) : [];
-    if (type === "despesa" && repeticao === "unica" && notaForm) dados.extras = extrasDaNota(notaForm);
+    if (type === "despesa" && repeticao === "unica" && notaForm) dados.extras = extrasDaNota(notaForm, divisao);
     if (dividir.length) {
       const dosOutros = dividir.reduce((s, p) => s + p.total, 0);
       if (dosOutros > value + 0.005) {
@@ -822,7 +822,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     if (repeticao === "unica" && !confirmarSeRepetido(dados)) return;
     const ok = await salvarLancamento(dados);
     if (!ok) return;
-    if (dividir.length) await salvarDivisao(dados, dividir);
+    if (dividir.length) await salvarDivisao(dados, dividir, divisao.itens);
     setDesc("");
     setAmount("");
     setRepeticao("unica");
@@ -854,7 +854,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   // Cada pessoa da divisão vira uma entrada a receber, ligada à compra.
-  async function salvarDivisao(d, pessoas) {
+  async function salvarDivisao(d, pessoas, itensDivisao = []) {
     const noCartao = Boolean(d.cardId);
     try {
       await Promise.all(
@@ -872,6 +872,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             date: dataDaDevolucao(p, d),
             devedor: p.nome,
             divisaoId: d.extras.divisaoId,
+            // Itens da nota que são dessa pessoa, para o link dela mostrar
+            // exatamente o que ela comprou.
+            ...(itensDivisao.some((i) => i.dono === p.id)
+              ? {
+                  itensDele: itensDivisao
+                    .filter((i) => i.dono === p.id)
+                    .map((i) => ({ desc: i.desc, valor: i.valor, ...(i.qtd ? { qtd: i.qtd } : {}) })),
+                }
+              : {}),
           })
         )
       );
@@ -968,10 +977,26 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   // Itens e link da nota ficam guardados na compra, para consultar depois.
-  function extrasDaNota(nota) {
+  function extrasDaNota(nota, divisaoAtual = null) {
     if (!nota || (!nota.itens?.length && !nota.url)) return {};
+    // Na divisão item a item, cada item guarda o nome de quem é dono dele,
+    // para o detalhe da compra mostrar depois o que era de cada pessoa.
+    const nomeDoDono = (idx) => {
+      const donoId = divisaoAtual?.itens?.[idx]?.dono;
+      if (!donoId) return "";
+      return divisaoAtual.pessoas.find((p) => p.id === donoId)?.nome.trim() || "";
+    };
     return {
-      ...(nota.itens?.length ? { notaItens: nota.itens.slice(0, 300).map((i) => ({ desc: i.desc, valor: i.valor, ...(i.qtd ? { qtd: i.qtd } : {}) })) } : {}),
+      ...(nota.itens?.length
+        ? {
+            notaItens: nota.itens.slice(0, 300).map((i, idx) => ({
+              desc: i.desc,
+              valor: i.valor,
+              ...(i.qtd ? { qtd: i.qtd } : {}),
+              ...(nomeDoDono(idx) ? { dono: nomeDoDono(idx) } : {}),
+            })),
+          }
+        : {}),
       ...(nota.url ? { notaUrl: nota.url } : {}),
       ...(nota.chave ? { notaChave: nota.chave } : {}),
       ...(nota.outrasDespesas ? { notaOutras: nota.outrasDespesas } : {}),
