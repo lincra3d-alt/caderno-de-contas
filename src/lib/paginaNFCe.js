@@ -43,7 +43,8 @@ function pagamentoDe(t) {
   return null;
 }
 
-const RE_ITEM = /\(\s*C[oó]digo:\s*[^)]*\)\s*Qtde\.?:\s*([\d.,]+)\s*UN:\s*(\S+)\s*Vl\.?\s*Unit\.?:\s*([\d.,]+)\s*Vl\.?\s*Total\s*([\d.,]+)/gi;
+// O "�" cobre página salva com acento corrompido na codificação.
+const RE_ITEM = /\(\s*C[oó�]digo:\s*[^)]*\)\s*Qtde\.?:\s*([\d.,]+)\s*UN:\s*(\S+)\s*Vl\.?\s*Unit\.?:\s*([\d.,]+)\s*Vl\.?\s*Total\s*([\d.,]+)/gi;
 
 export function pareceNFCe(texto) {
   const t = String(texto || "");
@@ -53,7 +54,7 @@ export function pareceNFCe(texto) {
 // texto: o conteúdo da página, com ou sem quebras de linha.
 // nomeHTML: o nome da loja quando veio do HTML (mais confiável).
 export function interpretarPaginaNFCe(texto, { nomeHTML = null } = {}) {
-  const t = String(texto || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ");
+  const t = String(texto || "").replace(/\u00a0/g, " ").replace(/&nbsp;?/gi, " ").replace(/\s+/g, " ");
   if (!pareceNFCe(t)) return null;
 
   // Loja: o texto antes do CNPJ, depois do título do documento.
@@ -76,7 +77,7 @@ export function interpretarPaginaNFCe(texto, { nomeHTML = null } = {}) {
     inicio = iCnpj + (uf ? uf.index + uf[0].length : resto.search(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/) + 18);
   }
   for (const m of t.matchAll(RE_ITEM)) {
-    const bruto = t.slice(inicio, m.index).replace(/Filtrar itens\.*/i, "").trim();
+    const bruto = t.slice(inicio, m.index).replace(/Filtrar itens\.*/i, "").replace(/Clear text/gi, "").trim();
     inicio = m.index + m[0].length;
     const total = valor(m[4]);
     if (!total) continue;
@@ -95,7 +96,7 @@ export function interpretarPaginaNFCe(texto, { nomeHTML = null } = {}) {
   const mPag = t.match(/Valor pago R\$:?\s*(.+?)\s+[\d.,]+\s/i);
   const pagamento = pagamentoDe(mPag ? mPag[1] : t.slice(t.search(/Forma de pagamento/i)));
 
-  const mData = t.match(/Emiss[aã]o:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const mData = t.match(/Emiss[aã�]o:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
   const data = mData ? `${mData[3]}-${mData[2]}-${mData[1]}` : null;
 
   const mChave = t.match(/Chave de acesso:?\s*((?:\d{4}\s?){11})/i);

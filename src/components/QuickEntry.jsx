@@ -87,17 +87,25 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
     setCategoriaDaLoja(null);
     setAviso(null);
     const lido = parseRapido(fraseDoDocumento(doc), { categories, cartoes, bancos, cofrinhos, regras });
-    const pista = pistaDaAtividade(doc.atividade);
+    // Categoria pelos itens da nota (e pela atividade da loja, quando o QR
+    // traz): nota de restaurante com peixe, suco e sobremesa é alimentação,
+    // nunca a categoria padrão que sobrou do nome da loja.
+    const pista = [pistaDaAtividade(doc.atividade), ...(doc.itens || []).map((i) => i.desc)].filter(Boolean).join(" ");
     const categoria = pista ? sugerirCategoria(pista, categories, regras) : null;
     onDetalhar(
       {
         ...lido,
         desc: doc.nome || lido.desc || "Compra",
         value: doc.valor || lido.value || 0,
+        // Data da emissão da nota, não a do dia em que ela foi importada.
         date: doc.data || lido.date,
         type: "despesa",
         repeticao: "unica",
-        ...(categoria && (!lido.category || lido.category === "Outros") ? { category: categoria } : {}),
+        // Nota fiscal emitida já foi paga (Pix, débito, dinheiro...). A
+        // escolha da conta/cartão continua no formulário; se a pessoa
+        // escolher cartão, o lançamento segue a regra da fatura.
+        jaPago: true,
+        ...(categoria ? { category: categoria } : {}),
       },
       {
         itens: doc.itens || [],

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash, Clock, Receipt } from "lucide-react";
+import { X, Trash2, CheckCircle2, Circle, Share2, Check, Pencil, Save, Repeat, CircleSlash, Clock, Receipt, Users } from "lucide-react";
 import { db, auth } from "../firebase";
 import { doc, setDoc } from "firebase/firestore";
 import { formatBRL, formatDateFull, formatDateShort, monthLabelLong, monthLabel } from "../lib/theme";
@@ -7,7 +7,9 @@ import ItensNotaDialog from "./ItensNotaDialog";
 import CategoryIcon from "../lib/categoryIcons";
 import SalarioConfig from "./SalarioConfig";
 import { configDoGrupo, configAtiva, brutoDe } from "../lib/salario";
-import { somarMeses } from "../lib/fatura";
+import { somarMeses, vencimentoDaFatura } from "../lib/fatura";
+import DivisaoCompra, { novaPessoa, pessoasValidas } from "./DivisaoCompra";
+import { hojeISO } from "../lib/saldoContas";
 import RegraDiaCampos from "./RegraDiaCampos";
 import { EscolherConta } from "./PagarDialog";
 import { textoRegra } from "../lib/diasUteis";
@@ -47,8 +49,12 @@ function ScopePicker({ value, onChange, label }) {
   );
 }
 
-export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed, onSalvarSalario, onMudarRegra, contas = [] }) {
+export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed, onSalvarSalario, onMudarRegra, contas = [], onSalvarDivisao, nomesSugeridos = [] }) {
   const [verItens, setVerItens] = useState(false);
+  // Divisão pelos itens da nota, editável no detalhe mesmo depois de salvo.
+  const [divisaoEdit, setDivisaoEdit] = useState(null);
+  const [salvandoDivisao, setSalvandoDivisao] = useState(false);
+  const [erroDivisao, setErroDivisao] = useState(null);
   const [shareState, setShareState] = useState("idle"); // idle | busy | copied | error
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -199,25 +205,25 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
   // Link para a pessoa da divisão acompanhar a parte dela, com os itens
   // que são dela na nota, o total e a data combinada.
-  async function handleShareDivisao(compra) {
+  async function handleShareDivisao(compra, parte = entry) {
     setShareState("busy");
     try {
       const itens =
-        entry.itensDele?.length > 0
-          ? entry.itensDele
-          : (compra?.notaItens || []).filter((i) => i.dono === entry.devedor);
-      await setDoc(doc(db, "shares", entry.id), {
-        desc: compra?.desc || entry.desc,
-        devedor: entry.devedor || null,
+        parte.itensDele?.length > 0
+          ? parte.itensDele
+          : (compra?.notaItens || []).filter((i) => i.dono === parte.devedor);
+      await setDoc(doc(db, "shares", parte.id), {
+        desc: compra?.desc || parte.desc,
+        devedor: parte.devedor || null,
         installmentTotal: 1,
-        parcelaAmount: entry.amount,
-        parcelas: [{ index: 1, date: entry.date, status: entry.status || "pago" }],
+        parcelaAmount: parte.amount,
+        parcelas: [{ index: 1, date: parte.date, status: parte.status || "pago" }],
         ...(itens.length ? { itens } : {}),
-        sharedByName: entry.authorName || null,
+        sharedByName: parte.authorName || entry.authorName || null,
         ownerId: auth.currentUser?.uid || null,
         updatedAt: Date.now(),
       });
-      const url = `${window.location.origin}/share/${entry.id}`;
+      const url = `${window.location.origin}/share/${parte.id}`;
       await navigator.clipboard.writeText(url);
       setShareState("copied");
       setTimeout(() => setShareState("idle"), 2500);
@@ -225,6 +231,52 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
       console.error(err);
       setShareState("error");
     }
+  }
+
+  // Monta a divisão a partir do que já está salvo: partes a receber ligadas
+  // e o dono gravado em cada item da nota.
+  function abrirDivisao() {
+    const ligados = (allEntries || []).filter(
+      (e) => entry.divisaoId && e.divisaoId === entry.divisaoId && e.type === "receita"
+    );
+    const pessoas = ligados.map((l) => ({
+      ...novaPessoa(l.devedor || ""),
+      valor: (entry.notaItens || []).some((i) => i.dono === l.devedor) ? "" : String(l.amount).replace(".", ","),
+      quando: (l.status || "pago") === "pago" ? "pago" : "data",
+      data: l.date,
+    }));
+    (entry.notaItens || []).forEach((i) => {
+      if (i.dono && !pessoas.some((p) => p.nome === i.dono)) pessoas.push(novaPessoa(i.dono));
+    });
+    if (!pessoas.length) pessoas.push(novaPessoa());
+    setErroDivisao(null);
+    setDivisaoEdit({
+      ativa: true,
+      pessoas,
+      itens: (entry.notaItens || []).map((i) => ({
+        ...i,
+        dono: pessoas.find((p) => p.nome === i.dono)?.id || "",
+      })),
+    });
+  }
+
+  async function salvarDivisaoEdit() {
+    if (!divisaoEdit || salvandoDivisao) return;
+    const pessoas = pessoasValidas(divisaoEdit, entry.amount);
+    if (divisaoEdit.ativa && !pessoas.length) {
+      setErroDivisao("Marque os itens de alguém (ou digite o valor da parte) e o nome de quem vai te pagar.");
+      return;
+    }
+    if (pessoas.reduce((s, p) => s + p.total, 0) > entry.amount + 0.005) {
+      setErroDivisao("A parte dos outros passou do valor da compra. Confira os valores.");
+      return;
+    }
+    setSalvandoDivisao(true);
+    setErroDivisao(null);
+    const ok = await onSalvarDivisao(entry, divisaoEdit);
+    setSalvandoDivisao(false);
+    if (ok) setDivisaoEdit(null);
+    else setErroDivisao("Não foi possível salvar a divisão agora. Tente de novo.");
   }
 
   const secondaryBtn = {
@@ -440,6 +492,52 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
             )}
             {verItens && <ItensNotaDialog entry={entry} onClose={() => setVerItens(false)} />}
 
+            {entry.type === "despesa" && entry.notaItens?.length > 0 && onSalvarDivisao && !divisaoEdit && (
+              <button
+                type="button"
+                className="cdc-btn-ghost"
+                onClick={abrirDivisao}
+                style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", justifyContent: "center", marginBottom: 14 }}
+              >
+                <Users size={15} /> {entry.divisaoId || entry.notaItens.some((i) => i.dono) ? "Editar a divisão pelos itens" : "Dividir pelos itens da nota"}
+              </button>
+            )}
+
+            {divisaoEdit && (
+              <div style={{ marginBottom: 16 }}>
+                <DivisaoCompra
+                  divisao={divisaoEdit}
+                  setDivisao={setDivisaoEdit}
+                  total={entry.amount}
+                  cartao={entry.cardId ? (cartoes || []).find((c) => c.id === entry.cardId) || null : null}
+                  vencimento={
+                    entry.cardId && (cartoes || []).some((c) => c.id === entry.cardId)
+                      ? vencimentoDaFatura(entry.faturaMes || entry.date.slice(0, 7), cartoes.find((c) => c.id === entry.cardId))
+                      : hojeISO()
+                  }
+                  hoje={hojeISO()}
+                  nomesSugeridos={nomesSugeridos}
+                />
+                {erroDivisao && <div style={{ fontSize: 12, color: "var(--expense)", marginTop: 8 }}>{erroDivisao}</div>}
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    onClick={salvarDivisaoEdit}
+                    disabled={salvandoDivisao}
+                    style={{ flex: 1, padding: "10px 14px", border: "none", background: "var(--ink)", color: "var(--paper)", fontSize: 13, fontWeight: 600, cursor: salvandoDivisao ? "default" : "pointer", opacity: salvandoDivisao ? 0.6 : 1 }}
+                  >
+                    {salvandoDivisao ? "Salvando..." : divisaoEdit.ativa ? "Salvar divisão" : "Salvar sem divisão"}
+                  </button>
+                  <button type="button" onClick={() => setDivisaoEdit(null)} style={{ ...secondaryBtn, flex: "0 0 auto" }}>
+                    Cancelar
+                  </button>
+                </div>
+                <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 6, lineHeight: 1.5 }}>
+                  Salvar de novo atualiza a parte de cada pessoa, sem duplicar. O total da compra não muda.
+                </div>
+              </div>
+            )}
+
             {entry.divisaoId && (() => {
               const ligados = (allEntries || []).filter((e) => e.divisaoId === entry.divisaoId && e.id !== entry.id);
               if (entry.type === "despesa") {
@@ -449,14 +547,28 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <div style={{ border: "1px solid var(--line-strong)", borderRadius: 12, padding: 12, marginBottom: 16, fontSize: 13 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 6 }}>COMPRA DIVIDIDA</div>
                     {aReceber.map((e) => (
-                      <div key={e.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "3px 0" }}>
+                      <div key={e.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "3px 0" }}>
                         <span>{e.devedor}</span>
-                        <span>
+                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <strong className="mono" style={{ color: "var(--income)" }}>{formatBRL(e.amount)}</strong>
-                          <span style={{ color: "var(--ink-soft)", marginLeft: 6 }}>{(e.status || "pago") === "pago" ? "já pagou" : `a receber ${formatDateShort(e.date)}`}</span>
+                          <span style={{ color: "var(--ink-soft)" }}>{(e.status || "pago") === "pago" ? "já pagou" : `a receber ${formatDateShort(e.date)}`}</span>
+                          <button
+                            type="button"
+                            className="cdc-btn-ghost"
+                            onClick={() => handleShareDivisao(entry, e)}
+                            disabled={shareState === "busy"}
+                            title={`Copiar link para ${e.devedor || "a pessoa"} ver os itens e o total dela`}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, padding: "3px 8px" }}
+                          >
+                            {shareState === "copied" ? <Check size={12} /> : <Share2 size={12} />}
+                            {shareState === "copied" ? "Copiado!" : "Link"}
+                          </button>
                         </span>
                       </div>
                     ))}
+                    {shareState === "error" && (
+                      <div style={{ color: "var(--expense)", marginTop: 6 }}>Não foi possível gerar o link agora. Tente de novo.</div>
+                    )}
                     {aReceber.length === 0 && <div style={{ color: "var(--ink-soft)" }}>As partes a receber foram apagadas.</div>}
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, paddingTop: 6, marginTop: 4, borderTop: "1px dashed var(--line)" }}>
                       <span>Sua parte</span>

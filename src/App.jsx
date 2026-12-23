@@ -890,6 +890,80 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     }
   }
 
+  // Divisão feita ou editada no detalhe de uma compra já salva (com itens da
+  // nota). Reconcilia com as partes a receber que já existem, casando pelo
+  // nome da pessoa: quem continua é atualizado, quem entrou é criado e quem
+  // saiu é apagado. Editar de novo nunca duplica o recebível.
+  async function salvarDivisaoDetalhe(entry, divisao) {
+    if (!householdId || entry.type !== "despesa") return false;
+    const pessoas = pessoasValidas(divisao, entry.amount);
+    const dosOutros = pessoas.reduce((s, p) => s + p.total, 0);
+    if (dosOutros > entry.amount + 0.005) return false;
+    const divisaoId = entry.divisaoId || `div-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const ligados = entries.filter((e) => e.divisaoId === entry.divisaoId && e.type === "receita");
+    const mesmaPessoa = (a, b) => normalizar(a || "") === normalizar(b || "");
+    const removidos = ligados.filter((l) => !pessoas.some((p) => mesmaPessoa(p.nome, l.devedor)));
+    if (
+      removidos.some((l) => (l.status || "pago") === "pago") &&
+      !window.confirm("Alguma parte que já foi recebida vai sair da divisão e ser apagada. Continuar?")
+    ) {
+      return false;
+    }
+    const nomeDoDono = (item) => pessoas.find((p) => p.id === item.dono)?.nome || "";
+    const itensDele = (p) =>
+      divisao.itens
+        .filter((i) => i.dono === p.id)
+        .map((i) => ({ desc: i.desc, valor: i.valor, ...(i.qtd ? { qtd: i.qtd } : {}) }));
+    try {
+      const lote = writeBatch(db);
+      const col = collection(db, "households", householdId, "lancamentos");
+      lote.update(doc(col, entry.id), {
+        notaItens: (entry.notaItens || []).map((i, idx) => {
+          const dono = nomeDoDono(divisao.itens[idx] || {});
+          const { dono: _antigo, ...resto } = i;
+          return dono ? { ...resto, dono } : resto;
+        }),
+        ...(pessoas.length
+          ? { divisaoId, divididoCom: pessoas.map((p) => ({ nome: p.nome, valor: p.total })) }
+          : { divisaoId: deleteField(), divididoCom: deleteField() }),
+      });
+      pessoas.forEach((p) => {
+        const existente = ligados.find((l) => mesmaPessoa(p.nome, l.devedor));
+        const dados = {
+          desc: `${p.nome}: parte de ${entry.desc.trim()}`,
+          amount: p.total,
+          date: dataDaDevolucao(p, { cardId: entry.cardId || "", faturaMes: entry.faturaMes || "", date: entry.date }),
+          status: p.quando === "pago" ? "pago" : "pendente",
+          devedor: p.nome,
+          divisaoId,
+          itensDele: itensDele(p).length ? itensDele(p) : deleteField(),
+        };
+        if (existente) {
+          lote.update(doc(col, existente.id), dados);
+        } else {
+          const { itensDele: _semItens, ...dadosNovos } = dados;
+          lote.set(doc(col), {
+            type: "receita",
+            category: categories.includes("Outros") ? "Outros" : entry.category,
+            addedBy: user.uid,
+            authorName: user.displayName,
+            authorPhoto: user.photoURL,
+            ...(!entry.cardId && entry.banco ? { banco: entry.banco } : {}),
+            ...dadosNovos,
+            ...(itensDele(p).length ? { itensDele: itensDele(p) } : {}),
+          });
+        }
+      });
+      removidos.forEach((l) => lote.delete(doc(col, l.id)));
+      await lote.commit();
+      return true;
+    } catch (err) {
+      console.error(err);
+      setSaveError(true);
+      return false;
+    }
+  }
+
   // Grava as linhas revisadas do extrato. Conta corrente entra paga; fatura de
   // cartão entra a pagar, na fatura do mês certo pelo dia de fechamento.
   async function handleImport(linhas, { cardId: cartaoId, arquivo }) {
@@ -2424,6 +2498,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           contas={bancos}
           onMudarRegra={handleMudarRegra}
           onConvertToFixed={handleConvertToFixed}
+          onSalvarDivisao={salvarDivisaoDetalhe}
+          nomesSugeridos={nomesDevedores}
         />
       )}
     </div>

@@ -37,7 +37,7 @@ export function categoriaPorRegra(desc, regras) {
 
 // Palavras que apontam para cada categoria padrão.
 const PALAVRAS = [
-  ["alimentacao", ["almoco", "janta", "jantar", "lanche", "cafe", "mercado", "supermercado", "padaria", "restaurante", "ifood", "pizza", "acougue", "feira", "comida", "hamburguer", "sorvete", "marmita", "delivery"]],
+  ["alimentacao", ["almoco", "janta", "jantar", "lanche", "cafe", "mercado", "supermercado", "padaria", "restaurante", "ifood", "pizza", "acougue", "feira", "comida", "hamburguer", "sorvete", "marmita", "delivery", "peixe", "salmao", "camarao", "risoto", "suco", "sobremesa", "salada", "fruta", "frutas", "refrigerante", "coca cola", "sprite", "agua mineral", "agua com gas", "agua sem gas", "frango", "carne", "massa", "macarrao", "sushi", "acai", "bolo", "doce", "chocolate", "sanduiche", "pastel", "coxinha", "tapioca", "churrasco", "feijoada", "lasanha", "omelete", "panqueca", "creme brulee", "file de peixe", "file de salmao"]],
   ["transporte", ["uber", "99", "taxi", "onibus", "metro", "gasolina", "combustivel", "posto", "estacionamento", "pedagio", "passagem", "etanol", "diesel", "oficina", "mecanico"]],
   ["moradia", ["aluguel", "condominio", "luz", "energia", "agua", "gas", "internet", "iptu", "faxina", "diarista", "reforma", "moveis"]],
   ["lazer", ["cinema", "bar", "festa", "show", "netflix", "spotify", "disney", "prime", "hbo", "jogo", "viagem", "passeio", "ingresso", "cerveja"]],

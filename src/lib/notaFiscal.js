@@ -363,10 +363,16 @@ async function lerPDF(arquivo, aoProgredir) {
   return lerImagem(c, aoProgredir);
 }
 
-// A Sefaz baixa a nota como MHTML (página salva): o HTML vem dentro do arquivo,
-// codificado em quoted-printable. Aqui a gente desembrulha e devolve o HTML.
+// A Sefaz baixa a nota como MHTML (página salva): o HTML vem dentro do arquivo.
+// Nem sempre é quoted-printable: o arquivo real da Sefaz-RJ vem "binary", já em
+// UTF-8. Desembrulhar esse como quoted-printable corrompe os acentos ("Emissão"
+// e "Código" viram caracteres inválidos) e a data e os itens se perdem.
 function htmlDoMHTML(conteudo) {
   if (!/multipart\/related|content-type:\s*text\/html/i.test(conteudo.slice(0, 4000))) return null;
+  if (!/content-transfer-encoding:\s*quoted-printable/i.test(conteudo.slice(0, 4000))) {
+    const ini = conteudo.search(/<!doctype html|<html[\s>]/i);
+    return ini >= 0 ? conteudo.slice(ini) : conteudo;
+  }
   const bytes = [];
   const semQuebra = conteudo.replace(/=\r?\n/g, "");
   for (let i = 0; i < semQuebra.length; i += 1) {

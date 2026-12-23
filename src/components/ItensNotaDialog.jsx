@@ -12,12 +12,16 @@ export default function ItensNotaDialog({ entry, onClose }) {
 
   const itens = entry.notaItens || [];
   const soma = itens.reduce((s, i) => s + i.valor, 0);
-  // Resumo por dono, quando a compra foi dividida item a item.
+  // Resumo por dono, quando a compra foi dividida item a item. A diferença
+  // entre a soma dos itens e o total pago (taxa de serviço, outras despesas
+  // ou desconto) é rateada na proporção, igual à divisão.
+  const fator = soma > 0 && entry.amount ? entry.amount / soma : 1;
   const porDono = {};
   for (const i of itens) {
     const dono = i.dono || "Meu";
-    porDono[dono] = (porDono[dono] || 0) + i.valor;
+    porDono[dono] = (porDono[dono] || 0) + i.valor * fator;
   }
+  Object.keys(porDono).forEach((d) => (porDono[d] = Math.round(porDono[d] * 100) / 100));
   const temDivisao = itens.some((i) => i.dono);
   const outras = entry.notaOutras || 0;
   const descontos = entry.notaDescontos || 0;
@@ -45,12 +49,21 @@ export default function ItensNotaDialog({ entry, onClose }) {
                 <div key={i} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "9px 12px", borderBottom: "1px dotted var(--line)", fontSize: 13, background: i % 2 ? "var(--paper)" : "var(--surface)" }}>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     {it.desc}
-                    {it.qtd && it.qtd !== 1 ? <span style={{ color: "var(--ink-faint)", marginLeft: 6 }}>x{String(it.qtd).replace(".", ",")}</span> : null}
-                    {it.dono ? (
-                      <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, color: "var(--teal)", border: "1px solid var(--teal)", borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap" }}>
-                        {it.dono}
-                      </span>
-                    ) : null}
+                    {it.qtd ? <span style={{ color: "var(--ink-faint)", marginLeft: 6 }}>{String(it.qtd).replace(".", ",")} un</span> : null}
+                    <span
+                      style={{
+                        marginLeft: 8,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: it.dono ? "var(--teal)" : "var(--ink-soft)",
+                        border: `1px solid ${it.dono ? "var(--teal)" : "var(--line-strong)"}`,
+                        borderRadius: 999,
+                        padding: "1px 7px",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {it.dono || "Meu"}
+                    </span>
                   </span>
                   <strong className="mono">{formatBRL(it.valor)}</strong>
                 </div>
@@ -79,7 +92,7 @@ export default function ItensNotaDialog({ entry, onClose }) {
                 {temDivisao &&
                   Object.entries(porDono).map(([dono, valor]) => (
                     <div key={dono} style={{ display: "flex", justifyContent: "space-between", color: "var(--ink-soft)" }}>
-                      <span>{dono === "Meu" ? "Itens seus" : `Itens de ${dono}`}</span>
+                      <span>{dono === "Meu" ? "Sua parte" : `Parte de ${dono}`}{fator !== 1 ? " (com a taxa rateada)" : ""}</span>
                       <span className="mono">{formatBRL(valor)}</span>
                     </div>
                   ))}
