@@ -242,7 +242,7 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
               <ClipboardPaste size={15} /> Colar a nota copiada
             </button>
             {opcao(FileUp, "Escolher o arquivo baixado", "XML, PDF ou foto da nota baixada da Sefaz", () => arquivoRef.current?.click())}
-            <input ref={arquivoRef} type="file" accept="image/*,application/pdf,.pdf,.xml,text/xml,application/xml" onChange={(e) => escolheu(e, false)} style={{ display: "none" }} />
+            <input ref={arquivoRef} type="file" accept="*/*" onChange={(e) => escolheu(e, false)} style={{ display: "none" }} />
             <textarea
               className="cdc-input"
               rows={5}
@@ -332,7 +332,7 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
           })}
 
           <input ref={fotoRef} type="file" accept="image/*" capture="environment" onChange={(e) => escolheu(e, true)} style={{ display: "none" }} />
-          <input ref={arquivoRef} type="file" accept="image/*,application/pdf,.pdf,.xml,text/xml,application/xml" onChange={(e) => escolheu(e, false)} style={{ display: "none" }} />
+          <input ref={arquivoRef} type="file" accept="*/*" onChange={(e) => escolheu(e, false)} style={{ display: "none" }} />
         </div>
         )}
       </div>

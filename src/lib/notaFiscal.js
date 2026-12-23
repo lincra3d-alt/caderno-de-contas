@@ -366,14 +366,25 @@ async function lerPDF(arquivo, aoProgredir) {
 export async function lerDocumento(arquivo, aoProgredir) {
   const nome = (arquivo.name || "").toLowerCase();
   const tipo = arquivo.type || "";
-  if (nome.endsWith(".xml") || tipo.includes("xml")) {
-    const r = interpretarXML(await arquivo.text());
-    if (!r) throw new Error("Esse XML não parece ser de uma nota fiscal eletrônica.");
-    return r;
-  }
-  if (nome.endsWith(".pdf") || tipo === "application/pdf") {
+  // O arquivo baixado da Sefaz vem sem extensão e sem tipo; quem manda é o
+  // conteúdo, não o nome.
+  const cabeca = new Uint8Array(await arquivo.slice(0, 512).arrayBuffer());
+  const inicio = new TextDecoder("utf-8", { fatal: false }).decode(cabeca).replace(/^﻿/, "").trimStart();
+  const ehPDF = inicio.startsWith("%PDF");
+  const ehTexto = inicio.startsWith("<") || tipo.startsWith("text/") || nome.endsWith(".xml") || nome.endsWith(".html") || nome.endsWith(".htm");
+  if (ehPDF || nome.endsWith(".pdf") || tipo === "application/pdf") {
     const texto = await lerPDF(arquivo, aoProgredir);
     return { ...interpretarTexto(texto), texto };
+  }
+  if (ehTexto || tipo.includes("xml")) {
+    const conteudo = await arquivo.text();
+    const doXML = interpretarXML(conteudo);
+    if (doXML) return doXML;
+    const daPagina = interpretarHTMLNFCe(conteudo);
+    if (daPagina && (daPagina.valor || daPagina.itens.length)) return daPagina;
+    const doTexto = interpretarTexto(conteudo.replace(/<[^>]+>/g, "\n"));
+    if (doTexto.valor || doTexto.itens?.length) return { ...doTexto, texto: conteudo };
+    throw new Error("Esse arquivo não parece ser de uma nota fiscal eletrônica.");
   }
   return lerFoto(arquivo, aoProgredir);
 }
