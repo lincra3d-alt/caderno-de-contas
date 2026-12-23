@@ -363,6 +363,25 @@ async function lerPDF(arquivo, aoProgredir) {
   return lerImagem(c, aoProgredir);
 }
 
+// A Sefaz baixa a nota como MHTML (página salva): o HTML vem dentro do arquivo,
+// codificado em quoted-printable. Aqui a gente desembrulha e devolve o HTML.
+function htmlDoMHTML(conteudo) {
+  if (!/multipart\/related|content-type:\s*text\/html/i.test(conteudo.slice(0, 4000))) return null;
+  const bytes = [];
+  const semQuebra = conteudo.replace(/=\r?\n/g, "");
+  for (let i = 0; i < semQuebra.length; i += 1) {
+    if (semQuebra[i] === "=" && /^[0-9A-Fa-f]{2}$/.test(semQuebra.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(semQuebra.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(semQuebra.charCodeAt(i) & 0xff);
+    }
+  }
+  const decodificado = new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(bytes));
+  const ini = decodificado.search(/<!doctype html|<html[\s>]/i);
+  return ini >= 0 ? decodificado.slice(ini) : decodificado;
+}
+
 export async function lerDocumento(arquivo, aoProgredir) {
   const nome = (arquivo.name || "").toLowerCase();
   const tipo = arquivo.type || "";
@@ -371,13 +390,14 @@ export async function lerDocumento(arquivo, aoProgredir) {
   const cabeca = new Uint8Array(await arquivo.slice(0, 512).arrayBuffer());
   const inicio = new TextDecoder("utf-8", { fatal: false }).decode(cabeca).replace(/^﻿/, "").trimStart();
   const ehPDF = inicio.startsWith("%PDF");
-  const ehTexto = inicio.startsWith("<") || tipo.startsWith("text/") || nome.endsWith(".xml") || nome.endsWith(".html") || nome.endsWith(".htm");
+  const ehTexto = inicio.startsWith("<") || /^(from:|mime-version:|content-type:|snapshot-content-location:)/i.test(inicio) || tipo.startsWith("text/") || tipo.includes("mhtml") || nome.endsWith(".xml") || nome.endsWith(".html") || nome.endsWith(".htm") || nome.endsWith(".mhtml") || nome.endsWith(".mht");
   if (ehPDF || nome.endsWith(".pdf") || tipo === "application/pdf") {
     const texto = await lerPDF(arquivo, aoProgredir);
     return { ...interpretarTexto(texto), texto };
   }
   if (ehTexto || tipo.includes("xml")) {
-    const conteudo = await arquivo.text();
+    const bruto = await arquivo.text();
+    const conteudo = htmlDoMHTML(bruto) || bruto;
     const doXML = interpretarXML(conteudo);
     if (doXML) return doXML;
     const daPagina = interpretarHTMLNFCe(conteudo);
