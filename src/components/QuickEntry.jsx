@@ -78,33 +78,38 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
     rec.start();
   }
 
+  // Nota lida vai direto para o formulário completo, já preenchido: no
+  // lançamento rápido os itens e a divisão ficavam embolados.
   function aplicarNota(doc) {
     setLerNotaAberto(false);
-    setTexto(fraseDoDocumento(doc));
-    setNota({
-      itens: doc.itens || [],
-      url: doc.url || null,
-      chave: doc.chave || null,
-      outrasDespesas: doc.outrasDespesas || 0,
-      descontos: doc.descontos || 0,
-      pagamento: doc.pagamento || null,
-    });
+    setTexto("");
+    setNota(null);
+    setCategoriaDaLoja(null);
+    setAviso(null);
+    const lido = parseRapido(fraseDoDocumento(doc), { categories, cartoes, bancos, cofrinhos, regras });
     const pista = pistaDaAtividade(doc.atividade);
-    setCategoriaDaLoja(pista ? sugerirCategoria(pista, categories, regras) : null);
-    const origem = doc.tipoDoc === "sefaz" ? "da Sefaz" : doc.tipoDoc === "qr" ? "do QR Code" : doc.tipoDoc === "recibo" ? "do recibo" : "da nota";
-    const qtd = doc.itens?.length ? ` com ${doc.itens.length} ${doc.itens.length === 1 ? "item" : "itens"}` : "";
-    setAviso({
-      ok: true,
-      info: true,
-      text: doc.valor
-        ? `Nota lida ${origem}${qtd}. Confira e escolha o cartão, se precisar.`
-        : doc.tipoDoc === "qr"
-          ? "Li o QR Code, mas a Sefaz não respondeu ao app. Abra a nota na Sefaz e use Colar da Sefaz para trazer o valor e os itens."
-          : "Não achei o valor total. Digite o valor na frase antes de lançar.",
-      link: doc.url || null,
-      colar: Boolean(doc.sefazFalhou),
-    });
-    setTimeout(() => inputRef.current?.focus(), 0);
+    const categoria = pista ? sugerirCategoria(pista, categories, regras) : null;
+    onDetalhar(
+      {
+        ...lido,
+        desc: doc.nome || lido.desc || "Compra",
+        value: doc.valor || lido.value || 0,
+        date: doc.data || lido.date,
+        type: "despesa",
+        repeticao: "unica",
+        ...(categoria && (!lido.category || lido.category === "Outros") ? { category: categoria } : {}),
+      },
+      {
+        itens: doc.itens || [],
+        url: doc.url || null,
+        chave: doc.chave || null,
+        outrasDespesas: doc.outrasDespesas || 0,
+        descontos: doc.descontos || 0,
+        pagamento: doc.pagamento || null,
+        // Com itens lidos, a divisão já abre mostrando os itens para marcar.
+        dividir: Boolean(doc.itens?.length),
+      }
+    );
   }
 
   // Troca a forma de pagamento no fim da frase lida da nota.
