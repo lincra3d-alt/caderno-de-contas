@@ -1760,16 +1760,25 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                         <option value="banco:dinheiro">Dinheiro em espécie</option>
                       )}
                       {bancos.some((b) => b.key !== "dinheiro") && (
-                        <optgroup label={type === "despesa" ? "Débito ou Pix na conta" : "Conta"}>
-                          {bancos.filter((b) => b.key !== "dinheiro").map((b) => (<option key={b.key} value={`banco:${b.key}`}>Conta {b.nome}</option>))}
+                        <optgroup label={type === "despesa" ? "Sai da conta (débito ou Pix)" : "Conta"}>
+                          {bancos.filter((b) => b.key !== "dinheiro").map((b) => (
+                            <option key={b.key} value={`banco:${b.key}`}>
+                              {type === "despesa" ? `Débito/Pix · conta ${b.nome}` : `Conta ${b.nome}`}
+                            </option>
+                          ))}
                         </optgroup>
                       )}
                       {type === "despesa" && cartoes.length > 0 && (
-                        <optgroup label="Cartão de crédito">
-                          {cartoes.map((c) => (<option key={c.id} value={c.id}>Cartão {c.nome}</option>))}
+                        <optgroup label="Vai para a fatura (crédito)">
+                          {cartoes.map((c) => (<option key={c.id} value={c.id}>Crédito · cartão {c.nome}</option>))}
                         </optgroup>
                       )}
                     </select>
+                    {type === "despesa" && notaForm?.pagamento && !cardId && !contaBanco && (
+                      <div style={{ fontSize: 11, marginTop: 5, color: "var(--gold)" }}>
+                        A nota indica pagamento {notaForm.pagamento === "credito" ? "no crédito" : notaForm.pagamento === "debito" ? "no débito" : notaForm.pagamento === "pix" ? "no Pix" : "em dinheiro"}. Escolha de qual conta ou cartão saiu.
+                      </div>
+                    )}
                   </div>
                 )}
 

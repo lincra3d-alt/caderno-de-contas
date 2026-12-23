@@ -107,7 +107,7 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
         setLendo(null);
         ocupadoRef.current = false;
         setErro(
-          `Li o QR Code${doc.nome ? ` de ${doc.nome}` : ""}, mas a Sefaz recusou a consulta automática dos itens. Enquadre os itens do cupom e toque em "Tirar foto dos itens" que eu leio daqui mesmo.`
+          `Li o QR Code${doc.nome ? ` de ${doc.nome}` : ""}. A Sefaz não deixa o app buscar os itens sozinho, mas é rápido: abra a nota no site dela, baixe ou copie a página, volte e traga pra cá que os itens entram certinhos.`
         );
         return;
       }
@@ -165,7 +165,14 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
       return;
     }
     setErro(null);
-    onResultado({ ...doc, url: linkSefaz || null });
+    onResultado({
+      ...doc,
+      nome: notaParcial?.nome || doc.nome,
+      valor: doc.valor || notaParcial?.valor || null,
+      data: notaParcial?.data || doc.data,
+      url: linkSefaz || notaParcial?.url || null,
+      chave: notaParcial?.chave || doc.chave || null,
+    });
   }
 
   async function colarDaAreaDeTransferencia() {
@@ -222,18 +229,20 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
             <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.6, color: "var(--ink)" }}>
               <li>
                 Abra a nota no site da Sefaz
-                {linkSefaz && (
-                  <a href={linkSefaz} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 6, color: "var(--teal)", fontWeight: 600 }}>
+                {(linkSefaz || notaParcial?.url) && (
+                  <a href={linkSefaz || notaParcial.url} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 6, color: "var(--teal)", fontWeight: 600 }}>
                     abrir agora <ExternalLink size={12} style={{ verticalAlign: "-1px" }} />
                   </a>
                 )}
               </li>
-              <li>Selecione tudo: no computador, Ctrl+A; no celular, toque e segure no texto e escolha Selecionar tudo</li>
-              <li>Copie e volte aqui</li>
+              <li>Baixe o arquivo da nota, ou selecione tudo e copie: no celular, toque e segure no texto e escolha Selecionar tudo</li>
+              <li>Volte aqui e traga o arquivo ou cole o texto</li>
             </ol>
             <button type="button" className="cdc-btn-primary" onClick={colarDaAreaDeTransferencia} style={{ justifyContent: "center" }}>
               <ClipboardPaste size={15} /> Colar a nota copiada
             </button>
+            {opcao(FileUp, "Escolher o arquivo baixado", "XML, PDF ou foto da nota baixada da Sefaz", () => arquivoRef.current?.click())}
+            <input ref={arquivoRef} type="file" accept="image/*,application/pdf,.pdf,.xml,text/xml,application/xml" onChange={(e) => escolheu(e, false)} style={{ display: "none" }} />
             <textarea
               className="cdc-input"
               rows={5}
@@ -285,7 +294,25 @@ export default function LerNotaDialog({ onClose, onResultado, onImportarExtrato,
             </div>
           )}
 
-          {erro && <div style={{ fontSize: 13, color: "var(--expense)" }}>{erro}</div>}
+          {erro && <div style={{ fontSize: 13, color: notaParcial ? "var(--ink)" : "var(--expense)", lineHeight: 1.5 }}>{erro}</div>}
+
+          {notaParcial?.url && (
+            <a
+              href={notaParcial.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="cdc-btn-primary"
+              style={{ justifyContent: "center", textDecoration: "none" }}
+            >
+              <ExternalLink size={15} /> Abrir a nota na Sefaz
+            </a>
+          )}
+          {notaParcial &&
+            opcao(ClipboardPaste, "Já baixei ou copiei, trazer pra cá", "Cole a página da Sefaz ou escolha o arquivo baixado", () => {
+              desligar();
+              setErro(null);
+              setModo("colar");
+            })}
 
           {opcao(
             Camera,
