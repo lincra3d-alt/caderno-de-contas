@@ -13,27 +13,83 @@ service cloud.firestore {
       return request.auth.uid;
     }
 
+    function isAdmin() {
+      return signedIn()
+             && request.auth.token.email == 'lincra3d@gmail.com'
+             && request.auth.token.email_verified == true;
+    }
+
+    function assinatura() {
+      return get(/databases/$(database)/documents/assinantes/$(uid())).data;
+    }
+
+    // Acesso válido: administrador, teste vigente ou plano pago vigente.
+    // Nesta versão simples, cada pessoa precisa da própria assinatura,
+    // inclusive quem foi convidado para um caderno compartilhado.
+    function acessoLiberado() {
+      return isAdmin() || (
+        signedIn()
+        && exists(/databases/$(database)/documents/assinantes/$(uid()))
+        && assinatura().bloqueado == false
+        && (
+          (assinatura().testeAte is timestamp && assinatura().testeAte > request.time)
+          || (assinatura().pagoAte is timestamp && assinatura().pagoAte > request.time)
+        )
+      );
+    }
+
     function household(hid) {
       return get(/databases/$(database)/documents/households/$(hid)).data;
     }
 
     function isMember(hid) {
-      return signedIn() && uid() in household(hid).members;
+      return acessoLiberado() && uid() in household(hid).members;
     }
 
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    // Assinatura de cada pessoa. Ela cria o próprio cadastro inicial com
+    // 7 dias de teste; só o administrador altera plano, pagoAte e bloqueio.
+    match /assinantes/{userId} {
+      allow get: if isAdmin() || (signedIn() && uid() == userId);
+      allow list: if isAdmin();
+      allow create: if signedIn()
+                    && uid() == userId
+                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano'])
+                    && request.resource.data.nome is string
+                    && request.resource.data.nome.size() <= 120
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.criadoEm == request.time
+                    && request.resource.data.testeAte is timestamp
+                    && request.resource.data.testeAte > request.time
+                    && request.resource.data.testeAte <= request.time + duration.value(7, 'd')
+                    && request.resource.data.pagoAte == null
+                    && request.resource.data.bloqueado == false
+                    && ((isAdmin() && request.resource.data.plano == 'admin')
+                        || (!isAdmin() && request.resource.data.plano == 'teste'));
+      allow update: if isAdmin()
+                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano'])
+                    && request.resource.data.nome == resource.data.nome
+                    && request.resource.data.email == resource.data.email
+                    && request.resource.data.criadoEm == resource.data.criadoEm
+                    && request.resource.data.testeAte == resource.data.testeAte
+                    && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
+                    && request.resource.data.bloqueado is bool
+                    && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin'];
+      allow delete: if isAdmin();
+    }
+
     // Documento privado de cada pessoa (lista dos cadernos dela).
     match /users/{userId} {
-      allow read, write: if signedIn() && uid() == userId;
+      allow read, write: if acessoLiberado() && uid() == userId;
     }
 
     // Perfil que os outros membros enxergam: só nome e foto.
     match /perfis/{userId} {
-      allow read: if signedIn();
-      allow write: if signedIn() && uid() == userId
+      allow read: if acessoLiberado();
+      allow write: if acessoLiberado() && uid() == userId
                    && request.resource.data.keys().hasOnly(['name', 'photo'])
                    && request.resource.data.name is string && request.resource.data.name.size() <= 120
                    && request.resource.data.photo is string && request.resource.data.photo.size() <= 1000;
@@ -42,16 +98,16 @@ service cloud.firestore {
     // Convite para entrar num caderno. Só o dono cria, vale no máximo 8 dias.
     // Quem tem o código consegue ler aquele convite, mas ninguém lista todos.
     match /convites/{codigo} {
-      allow get: if signedIn();
+      allow get: if acessoLiberado();
       allow list: if false;
-      allow create: if signedIn()
+      allow create: if acessoLiberado()
                     && codigo.size() >= 8
                     && request.resource.data.criadoPor == uid()
                     && household(request.resource.data.householdId).ownerId == uid()
                     && request.resource.data.expiraEm is timestamp
                     && request.resource.data.expiraEm <= request.time + duration.value(8, 'd');
       allow update: if false;
-      allow delete: if signedIn() && resource.data.criadoPor == uid();
+      allow delete: if acessoLiberado() && resource.data.criadoPor == uid();
     }
 
     function conviteValido(hid, codigo) {
@@ -60,13 +116,13 @@ service cloud.firestore {
     }
 
     match /households/{hid} {
-      allow read: if signedIn() && uid() in resource.data.members;
+      allow read: if acessoLiberado() && uid() in resource.data.members;
 
-      allow create: if signedIn()
+      allow create: if acessoLiberado()
                     && request.resource.data.ownerId == uid()
                     && request.resource.data.members == [uid()];
 
-      allow update: if signedIn() && (
+      allow update: if acessoLiberado() && (
         // Dono: muda o que quiser, menos o dono, e não sai do próprio caderno.
         (uid() == resource.data.ownerId
           && request.resource.data.ownerId == resource.data.ownerId
@@ -89,7 +145,7 @@ service cloud.firestore {
           && conviteValido(hid, request.resource.data.convite))
       );
 
-      allow delete: if signedIn() && uid() == resource.data.ownerId;
+      allow delete: if acessoLiberado() && uid() == resource.data.ownerId;
 
       match /lancamentos/{docId} {
         allow read, write: if isMember(hid);
@@ -105,11 +161,11 @@ service cloud.firestore {
     // atualizar primeiro.
     match /shares/{shareId} {
       allow read: if true;
-      allow create: if signedIn() && request.resource.data.ownerId == uid();
-      allow update: if signedIn()
+      allow create: if acessoLiberado() && request.resource.data.ownerId == uid();
+      allow update: if acessoLiberado()
                     && resource.data.get('ownerId', uid()) == uid()
                     && request.resource.data.ownerId == uid();
-      allow delete: if signedIn() && resource.data.get('ownerId', '') == uid();
+      allow delete: if acessoLiberado() && resource.data.get('ownerId', '') == uid();
     }
   }
 }

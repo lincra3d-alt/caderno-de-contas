@@ -27,6 +27,9 @@ import { dataPelaRegra, textoRegra } from "./lib/diasUteis";
 import { saldosDasContas, hojeISO } from "./lib/saldoContas";
 import { planejarSalario, planoVazio, configDoGrupo, configAtiva, r2 } from "./lib/salario";
 import LandingPage from "./components/LandingPage";
+import AdminAssinantes from "./components/AdminAssinantes";
+import AssinaturaVencida from "./components/AssinaturaVencida";
+import { useAssinatura } from "./hooks/useAssinatura";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
 import { theme, cardShadow, globalStyle, formatBRL, formatDateShort, monthKey, monthLabel, monthLabelLong, addMonths } from "./lib/theme";
@@ -2518,6 +2521,9 @@ export default function App() {
 
 function AuthenticatedApp() {
   const [user, setUser] = useState(undefined);
+  const assinatura = useAssinatura(user || null);
+  const rotaAdmin = typeof window !== "undefined" && /^\/admin\/?$/.test(window.location.pathname);
+  const podeCarregarCaderno = Boolean(user && assinatura.liberado && !rotaAdmin);
   const {
     householdId,
     households,
@@ -2537,7 +2543,7 @@ function AuthenticatedApp() {
     addCategory,
     regras,
     saveRule,
-  } = useHousehold(user || null);
+  } = useHousehold(podeCarregarCaderno ? user : null);
 
   useEffect(() => {
     const unsubscribe = watchAuthState((u) => setUser(u));
@@ -2550,6 +2556,21 @@ function AuthenticatedApp() {
 
   if (!user) {
     return <LandingPage />;
+  }
+
+  if (assinatura.loading) {
+    return <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)" }} />;
+  }
+
+  if (rotaAdmin) {
+    if (!assinatura.admin) {
+      return <AssinaturaVencida user={user} assinante={assinatura.assinante} status="bloqueado" error="Esta página é só para o administrador." />;
+    }
+    return <AdminAssinantes />;
+  }
+
+  if (!assinatura.liberado) {
+    return <AssinaturaVencida user={user} assinante={assinatura.assinante} status={assinatura.status} error={assinatura.error} />;
   }
 
   if (hLoading || !householdId) {

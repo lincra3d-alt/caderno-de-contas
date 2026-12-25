@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { Plus, Trash2, LogOut, Users, Copy, Check, BookOpen, Pencil, Settings, Download, UserMinus, Eye, X, Wallet, Upload, MessageCircleQuestion } from "lucide-react";
+import { Plus, Trash2, LogOut, Users, Copy, Check, BookOpen, Pencil, Settings, Download, UserMinus, Eye, X, Wallet, Upload, MessageCircleQuestion, ShieldCheck } from "lucide-react";
 import HelpDialog from "./HelpDialog";
 import { signOutUser } from "../firebase";
+import { ehAdmin } from "../lib/assinatura";
 
 function exportarCSV(caderno, entries, cartoes) {
   const nomeCartao = Object.fromEntries(cartoes.map((c) => [c.id, c.nome]));
@@ -336,6 +337,14 @@ export default function CadernosBar({
           <button className="cdc-nav-item" onClick={() => abrir("ajuda")}>
             <MessageCircleQuestion size={16} /> Dúvidas e dicas
           </button>
+          {ehAdmin(user) && (
+            <>
+              <div className="cdc-nav-section">Administrador</div>
+              <a className="cdc-nav-item" href="/admin" style={{ textDecoration: "none" }}>
+                <ShieldCheck size={16} /> Assinantes
+              </a>
+            </>
+          )}
         </nav>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 18px", margin: "12px", borderRadius: 12, background: "rgba(241,250,238,0.06)" }}>

@@ -19,6 +19,10 @@ import {
   BookOpen,
   Landmark,
   PlayCircle,
+  ReceiptText,
+  QrCode,
+  Link2,
+  BadgeCheck,
 } from "lucide-react";
 import TutorialVideo from "./TutorialVideo";
 import { TUTORIAIS, TUTORIAIS_VITRINE } from "../lib/tutoriais";
@@ -80,6 +84,16 @@ const css = `
   .lp-video-lista { display: flex; flex-direction: column; gap: 8px; }
   .lp-video-lista button { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
   .lp-video-lista button.ativo { background: var(--ink); color: var(--cream); border-color: var(--ink); }
+  .lp-pricing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; max-width: 820px; margin: 42px auto 0; }
+  .lp-price { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 28px; box-shadow: var(--shadow); }
+  .lp-price.destaque { border: 2px solid var(--teal); background: linear-gradient(160deg, #fff, var(--teal-soft)); }
+  .lp-price-value { font-size: 42px; font-weight: 800; letter-spacing: -0.035em; margin: 10px 0 4px; }
+  .lp-price ul { list-style: none; padding: 0; margin: 20px 0 24px; display: grid; gap: 10px; color: var(--ink-soft); font-size: 14px; }
+  .lp-price li { display: flex; gap: 8px; align-items: flex-start; }
+  .lp-faq { max-width: 820px; margin: 38px auto 0; display: grid; gap: 12px; }
+  .lp-faq details { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .lp-faq summary { cursor: pointer; font-weight: 700; }
+  .lp-faq p { color: var(--ink-soft); line-height: 1.65; margin: 12px 0 0; font-size: 14px; }
   @media (max-width: 980px) {
     .lp-videos { grid-template-columns: minmax(0, 1fr); }
     .lp-video-lista { flex-direction: row; flex-wrap: wrap; }
@@ -92,7 +106,7 @@ const css = `
     .lp-hero { padding: 44px 0 64px; }
     .lp-h1 { font-size: 33px; }
     .lp-lead { font-size: 16px; }
-    .lp-features, .lp-steps { grid-template-columns: minmax(0, 1fr); }
+    .lp-features, .lp-steps, .lp-pricing { grid-template-columns: minmax(0, 1fr); }
     .lp-section { padding: 60px 0; }
     .lp-h2 { font-size: 28px; }
     .lp-collage { height: 420px; }
@@ -422,7 +436,37 @@ function DevoShot() {
   );
 }
 
+function NotaShot() {
+  const itens = [
+    ["Arroz 5 kg", "Você", "R$ 24,90", true],
+    ["Queijo muçarela", "Mãe", "R$ 18,40", false],
+    ["Presunto", "Mãe", "R$ 12,75", false],
+    ["Café 500 g", "Você", "R$ 16,90", true],
+  ];
+  return (
+    <div className="lp-mini" style={{ padding: 0, overflow: "hidden" }}>
+      <div style={{ padding: "10px 12px", background: "var(--ink)", color: "var(--cream)", display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 11 }}>
+        <QrCode size={14} color="var(--seafoam)" /> Nota fiscal · itens divididos
+      </div>
+      {itens.map(([nome, dono, valor, meu]) => (
+        <div key={nome} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 12px", borderTop: "1px solid var(--line)" }}>
+          <span style={{ width: 18, height: 18, borderRadius: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", background: meu ? "var(--teal-soft)" : "rgba(192,71,46,0.10)", color: meu ? "var(--teal)" : "var(--expense)", fontSize: 10, fontWeight: 800 }}>
+            {dono.charAt(0)}
+          </span>
+          <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nome}</span>
+          <span style={{ color: "var(--ink-faint)", fontSize: 10 }}>{dono}</span>
+          <strong className="mono">{valor}</strong>
+        </div>
+      ))}
+      <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "9px 12px", background: "var(--paper)", borderTop: "1px dashed var(--line-strong)", color: "var(--teal)", fontWeight: 700, fontSize: 11 }}>
+        <Link2 size={13} /> Link para a mãe pagar R$ 31,15
+      </div>
+    </div>
+  );
+}
+
 const RECURSOS = [
+  { Icon: ReceiptText, titulo: "Nota fiscal dividida item a item", texto: "Leia o QR Code da nota, veja cada produto dentro do app e marque o que é de cada pessoa. Depois envie um link mostrando os itens e o valor que a outra pessoa precisa pagar.", Shot: NotaShot },
   { Icon: Zap, titulo: "Lançamento em 3 segundos", texto: "Escreva ou fale do jeito que você falaria: \"almoço 45 no crédito nubank\". O app separa valor, categoria, data, cartão e parcelas sozinho.", Shot: QuickDemo },
   { Icon: Wallet, titulo: "Quanto está livre de verdade", texto: "Nada de ilusão de saldo. O app desconta faturas, contas a vencer e o que você guardou, e mostra quanto dá para gastar por dia.", Shot: LivreShot },
   { Icon: Landmark, titulo: "Todas as contas num lugar", texto: "Cada banco com seus cartões, empréstimos e cofrinhos. Veja o saldo de cada conta e o total delas, com os cofrinhos à parte.", Shot: ContasShot },
@@ -520,12 +564,12 @@ export default function LandingPage() {
             <p className="lp-lead">
               Anote um gasto em segundos, por texto ou voz. O Caderno de Contas junta contas, cartões, parcelas, empréstimos, salário e cofrinhos num só lugar e mostra o dinheiro que está livre de verdade.
             </p>
-            {botaoGoogle("Começar grátis com Google")}
+            {botaoGoogle("Testar 7 dias grátis com Google")}
             {err && <div style={{ marginTop: 12, fontSize: 13, color: "#FF9D85" }}>{err}</div>}
             <div className="lp-trust">
               <span><ShieldCheck size={15} /> Sem criar senha</span>
               <span><Smartphone size={15} /> Celular e computador</span>
-              <span><CheckCircle2 size={15} /> Grátis para usar</span>
+              <span><CheckCircle2 size={15} /> 7 dias grátis, sem cartão</span>
             </div>
           </div>
           <HeroShot />
@@ -577,6 +621,70 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <section className="lp-section" id="precos">
+        <div className="lp-wrap">
+          <div style={{ textAlign: "center" }}>
+            <div className="lp-kicker">Preço simples</div>
+            <h2 className="lp-h2">Teste por 7 dias. Depois, escolha seu plano.</h2>
+            <p className="lp-sub" style={{ margin: "0 auto" }}>Sem cartão para começar e sem cobrança automática. Você só paga se decidir continuar.</p>
+          </div>
+          <div className="lp-pricing">
+            <article className="lp-price">
+              <div style={{ fontWeight: 800 }}>Mensal</div>
+              <div className="lp-price-value">R$ 9,90<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/mês</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Para organizar as contas mês a mês.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> 7 dias grátis, sem cartão</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
+            <article className="lp-price destaque">
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
+                <strong>Anual</strong>
+                <span style={{ background: "var(--teal)", color: "#fff", borderRadius: 999, padding: "4px 9px", fontSize: 11, fontWeight: 800 }}>2 MESES GRÁTIS</span>
+              </div>
+              <div className="lp-price-value">R$ 99,90<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/ano</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado após o primeiro mês pago. Você paga 10 meses e usa 12: R$ 99,90 em vez de R$ 118,80.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Recompensa de quem continua</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
+          </div>
+
+          <div style={{ textAlign: "center", marginTop: 72 }}>
+            <div className="lp-kicker">Perguntas frequentes</div>
+            <h2 className="lp-h2">Antes de começar</h2>
+          </div>
+          <div className="lp-faq">
+            <details>
+              <summary>Meus dados financeiros estão seguros?</summary>
+              <p>Você entra com sua conta Google, sem criar outra senha. Cada caderno só pode ser acessado por você e pelas pessoas que você convidar. O Caderno de Contas não pede senha do banco nem movimenta seu dinheiro.</p>
+            </details>
+            <details>
+              <summary>Como funciona o teste de 7 dias?</summary>
+              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Se você não assinar, o acesso pausa no fim do período e seus dados continuam guardados para quando voltar.</p>
+            </details>
+            <details>
+              <summary>Como eu pago depois do teste?</summary>
+              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, o plano mensal custa R$ 9,90. Após o primeiro mês pago, o plano anual de R$ 99,90 é desbloqueado como recompensa, com 2 meses grátis em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado.</p>
+            </details>
+            <details>
+              <summary>Posso apagar minha conta e meus dados?</summary>
+              <p>Sim. Você pode pedir a exclusão da conta e dos dados pelo suporte. Antes de apagar, também pode exportar seus lançamentos em CSV dentro do app.</p>
+            </details>
+            <details>
+              <summary>Como falo com o suporte?</summary>
+              <p>Se algo não funcionar ou você tiver dúvida sobre pagamento e acesso, fale com o suporte pelos canais informados na tela de assinatura. Informe o e-mail usado no login para a resposta ser mais rápida.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
       <section className="lp-section">
         <div className="lp-wrap lp-creator">
           <div className="lp-collage">
@@ -612,9 +720,9 @@ export default function LandingPage() {
           <div className="lp-cta">
             <div style={{ maxWidth: 560 }}>
               <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", margin: "0 0 10px", lineHeight: 1.15 }}>Coloque suas contas em ordem hoje</h2>
-              <p style={{ margin: 0, fontSize: 16, lineHeight: 1.6, color: "rgba(241,250,238,0.75)" }}>Entre com sua conta Google e comece pelo primeiro gasto. Leva menos tempo que ler esta frase.</p>
+              <p style={{ margin: 0, fontSize: 16, lineHeight: 1.6, color: "rgba(241,250,238,0.75)" }}>Entre com sua conta Google e teste tudo por 7 dias, sem cartão. Leva menos tempo que ler esta frase.</p>
             </div>
-            {botaoGoogle("Entrar com Google")}
+            {botaoGoogle("Testar 7 dias grátis")}
           </div>
         </div>
       </section>
