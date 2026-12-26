@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Check, Copy, Lock, LogOut, MessageCircle, Wallet } from "lucide-react";
+import { Check, Copy, KeyRound, Lock, LogOut, Wallet } from "lucide-react";
 import { signOutUser } from "../firebase";
 import {
   BENEFICIARIO_PIX,
@@ -10,9 +10,28 @@ import {
   formatarData,
 } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
+import { mensagemErroCodigo, normalizarCodigo, resgatarCodigo } from "../lib/codigos";
 
 export default function AssinaturaVencida({ user, assinante, status, error }) {
   const [copiado, setCopiado] = useState(false);
+  const [codigo, setCodigo] = useState("");
+  const [resgatando, setResgatando] = useState(false);
+  const [erroCodigo, setErroCodigo] = useState(null);
+  const [sucessoCodigo, setSucessoCodigo] = useState(null);
+
+  async function resgatar(e) {
+    e.preventDefault();
+    setErroCodigo(null); setSucessoCodigo(null);
+    setResgatando(true);
+    try {
+      const resultado = await resgatarCodigo(user, codigo);
+      setSucessoCodigo(`Código aceito: ${resultado.dias} dia(s) liberados até ${formatarData(resultado.pagoAte)}. Abrindo seu caderno...`);
+      setCodigo("");
+    } catch (err) {
+      console.error(err);
+      setErroCodigo(mensagemErroCodigo(err));
+    } finally { setResgatando(false); }
+  }
   const bloqueado = status === "bloqueado";
   const jaPagou = Boolean(assinante?.pagoAte);
 
@@ -92,6 +111,31 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
                   </button>
                 </div>
                 <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 10 }}>Beneficiário: {BENEFICIARIO_PIX}</div>
+              </div>
+
+              <div style={{ border: "1px solid var(--line)", borderRadius: 16, padding: 20, marginTop: 14 }}>
+                <h2 style={{ fontSize: 16, margin: "0 0 6px", display: "flex", alignItems: "center", gap: 8 }}>
+                  <KeyRound size={17} color="var(--teal)" /> Tenho um código
+                </h2>
+                <p style={{ color: "var(--ink-soft)", fontSize: 13, lineHeight: 1.6, margin: "0 0 12px" }}>
+                  Se o suporte te passou um código de liberação, digite aqui para liberar seu acesso na hora.
+                </p>
+                <form onSubmit={resgatar} style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <input
+                    className="cdc-input"
+                    value={codigo}
+                    onChange={(e) => setCodigo(normalizarCodigo(e.target.value))}
+                    placeholder="XXXX-XXXX-XXXX"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    style={{ flex: "1 1 220px", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 700 }}
+                  />
+                  <button type="submit" className="cdc-btn-primary" disabled={resgatando || codigo.length < 14} style={{ padding: "11px 16px", fontWeight: 700 }}>
+                    {resgatando ? "Conferindo..." : "Resgatar código"}
+                  </button>
+                </form>
+                {erroCodigo && <p style={{ color: "var(--expense)", fontSize: 14, margin: "12px 0 0" }}>{erroCodigo}</p>}
+                {sucessoCodigo && <p style={{ color: "var(--income)", fontSize: 14, margin: "12px 0 0", fontWeight: 600 }}>{sucessoCodigo}</p>}
               </div>
             </>
           )}

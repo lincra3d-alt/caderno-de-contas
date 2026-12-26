@@ -30,6 +30,8 @@ import LandingPage from "./components/LandingPage";
 import AdminAssinantes from "./components/AdminAssinantes";
 import AssinaturaVencida from "./components/AssinaturaVencida";
 import { useAssinatura } from "./hooks/useAssinatura";
+import { usePin } from "./hooks/usePin";
+import PinGate, { PinBanner } from "./components/PinGate";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
 import { theme, cardShadow, globalStyle, formatBRL, formatDateShort, monthKey, monthLabel, monthLabelLong, addMonths } from "./lib/theme";
@@ -2522,8 +2524,9 @@ export default function App() {
 function AuthenticatedApp() {
   const [user, setUser] = useState(undefined);
   const assinatura = useAssinatura(user || null);
+  const pin = usePin(user || null, assinatura.admin);
   const rotaAdmin = typeof window !== "undefined" && /^\/admin\/?$/.test(window.location.pathname);
-  const podeCarregarCaderno = Boolean(user && assinatura.liberado && !rotaAdmin);
+  const podeCarregarCaderno = Boolean(user && assinatura.liberado && !rotaAdmin && !pin.loading && !pin.precisaCadastrar && !pin.precisaDesbloquear);
   const {
     householdId,
     households,
@@ -2558,8 +2561,22 @@ function AuthenticatedApp() {
     return <LandingPage />;
   }
 
-  if (assinatura.loading) {
+  if (assinatura.loading || pin.loading) {
     return <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)" }} />;
+  }
+
+  // PIN: obrigatório para o administrador, opcional para os demais.
+  // Se a pessoa cadastrou, pede antes de abrir o caderno ou o painel.
+  if (pin.precisaCadastrar || pin.precisaDesbloquear) {
+    return (
+      <PinGate
+        user={user}
+        admin={assinatura.admin}
+        registro={pin.registro}
+        modoInicial={pin.precisaCadastrar ? "cadastrar" : "desbloquear"}
+        onPronto={() => { pin.marcarDesbloqueado(); pin.recarregar(); }}
+      />
+    );
   }
 
   if (rotaAdmin) {
@@ -2578,6 +2595,7 @@ function AuthenticatedApp() {
   }
 
   return (
+    <>
     <Ledger
       user={user}
       householdId={householdId}
@@ -2598,5 +2616,9 @@ function AuthenticatedApp() {
       regras={regras}
       saveRule={saveRule}
     />
+    {!assinatura.admin && (
+      <PinBanner user={user} temPin={pin.temPin} onMudou={pin.recarregar} />
+    )}
+    </>
   );
 }

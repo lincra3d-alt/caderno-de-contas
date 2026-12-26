@@ -1,0 +1,215 @@
+import React, { useState } from "react";
+import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { signOutUser } from "../firebase";
+import {
+  conferirPin,
+  marcarDesbloqueado,
+  pinValido,
+  reautenticarGoogle,
+  removerPin,
+  salvarPin,
+} from "../lib/pin";
+import { globalStyle, theme } from "../lib/theme";
+
+const AVISO = "O PIN protege o acesso pelo app neste aparelho. Sua conta Google continua sendo a chave principal da conta, então cuide bem dela também.";
+
+function CampoPin({ valor, onChange, placeholder, autoFocus }) {
+  return (
+    <input
+      className="cdc-input"
+      type="password"
+      inputMode="numeric"
+      autoComplete="off"
+      maxLength={6}
+      autoFocus={autoFocus}
+      value={valor}
+      onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 6))}
+      placeholder={placeholder}
+      style={{ textAlign: "center", fontSize: 22, letterSpacing: "0.45em", padding: "14px 12px" }}
+    />
+  );
+}
+
+// Tela cheia: cadastro obrigatório do admin, desbloqueio e recuperação.
+export default function PinGate({ user, admin, registro, modoInicial, onPronto }) {
+  const [modo, setModo] = useState(modoInicial); // cadastrar | desbloquear
+  const [pin, setPin] = useState("");
+  const [confirmacao, setConfirmacao] = useState("");
+  const [erro, setErro] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  async function cadastrar(e) {
+    e.preventDefault();
+    setErro(null);
+    if (!pinValido(pin)) return setErro("O PIN precisa ter exatamente 6 dígitos.");
+    if (pin !== confirmacao) return setErro("A confirmação não bate com o PIN.");
+    setOcupado(true);
+    try {
+      await salvarPin(user.uid, pin);
+      onPronto();
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível salvar o PIN. Confira as regras do Firestore.");
+    } finally { setOcupado(false); }
+  }
+
+  async function desbloquear(e) {
+    e.preventDefault();
+    setErro(null);
+    if (!pinValido(pin)) return setErro("Digite os 6 dígitos do seu PIN.");
+    setOcupado(true);
+    try {
+      if (await conferirPin(user.uid, pin, registro)) {
+        marcarDesbloqueado(user.uid);
+        onPronto();
+      } else {
+        setErro("PIN incorreto. Tente de novo.");
+        setPin("");
+      }
+    } finally { setOcupado(false); }
+  }
+
+  async function esqueci() {
+    setErro(null);
+    setOcupado(true);
+    try {
+      await reautenticarGoogle();
+      setPin(""); setConfirmacao("");
+      setModo("cadastrar");
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível confirmar sua conta Google. Tente de novo.");
+    } finally { setOcupado(false); }
+  }
+
+  const cadastrando = modo === "cadastrar";
+  return (
+    <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", padding: "32px 18px" }}>
+      <style>{globalStyle}</style>
+      <main style={{ maxWidth: 460, margin: "6vh auto 0" }}>
+        <section className="cdc-card" style={{ padding: "34px 30px", borderRadius: 20 }}>
+          <span style={{ width: 52, height: 52, borderRadius: 15, background: "var(--teal-soft)", color: "var(--teal)", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
+            <ShieldCheck size={25} />
+          </span>
+          <h1 style={{ fontSize: 26, letterSpacing: "-0.02em", margin: "0 0 10px" }}>
+            {cadastrando ? "Cadastre seu PIN" : "Digite seu PIN"}
+          </h1>
+          <p style={{ color: "var(--ink-soft)", fontSize: 15, lineHeight: 1.65, margin: "0 0 20px" }}>
+            {cadastrando
+              ? admin
+                ? "Como administrador, você precisa de um PIN de 6 dígitos. Ele será pedido toda vez que abrir o painel."
+                : "Escolha um PIN de 6 dígitos para proteger o acesso ao seu caderno."
+              : `Conta ${user?.email}. Digite seu PIN de 6 dígitos para continuar.`}
+          </p>
+          <form onSubmit={cadastrando ? cadastrar : desbloquear} style={{ display: "grid", gap: 12 }}>
+            <CampoPin valor={pin} onChange={setPin} placeholder="••••••" autoFocus />
+            {cadastrando && <CampoPin valor={confirmacao} onChange={setConfirmacao} placeholder="confirme" />}
+            {erro && <p style={{ color: "var(--expense)", fontSize: 14, margin: 0 }}>{erro}</p>}
+            <button type="submit" className="cdc-btn-primary" disabled={ocupado} style={{ padding: "13px 16px", fontSize: 15, fontWeight: 700 }}>
+              <KeyRound size={16} /> {ocupado ? "Aguarde..." : cadastrando ? "Salvar PIN e entrar" : "Desbloquear"}
+            </button>
+          </form>
+          {cadastrando && <p style={{ color: "var(--ink-faint)", fontSize: 13, lineHeight: 1.6, margin: "18px 0 0" }}>{AVISO}</p>}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 22 }}>
+            {!cadastrando && (
+              <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={esqueci}>Esqueci meu PIN</button>
+            )}
+            <button type="button" className="cdc-btn-ghost" onClick={signOutUser} style={{ marginLeft: "auto" }}>
+              <LogOut size={16} /> Sair
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+// Convite discreto + gerenciamento do PIN opcional do usuário comum.
+export function PinBanner({ user, temPin, onMudou }) {
+  const [aberto, setAberto] = useState(false);
+  const [dispensado, setDispensado] = useState(() => {
+    try { return sessionStorage.getItem("cdc-pin-convite") === "1"; } catch { return false; }
+  });
+  const [pin, setPin] = useState("");
+  const [confirmacao, setConfirmacao] = useState("");
+  const [erro, setErro] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  if (dispensado && !aberto) return null;
+
+  async function salvar(e) {
+    e.preventDefault();
+    setErro(null);
+    if (!pinValido(pin)) return setErro("O PIN precisa ter exatamente 6 dígitos.");
+    if (pin !== confirmacao) return setErro("A confirmação não bate com o PIN.");
+    setOcupado(true);
+    try {
+      await salvarPin(user.uid, pin);
+      setAberto(false); setPin(""); setConfirmacao("");
+      onMudou?.();
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível salvar o PIN.");
+    } finally { setOcupado(false); }
+  }
+
+  async function remover() {
+    setOcupado(true);
+    try {
+      await removerPin(user.uid);
+      setAberto(false);
+      onMudou?.();
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível remover o PIN.");
+    } finally { setOcupado(false); }
+  }
+
+  return (
+    <div style={{ ...theme, position: "fixed", right: 16, bottom: 16, zIndex: 60, maxWidth: 360, width: "calc(100vw - 32px)" }}>
+      <div className="cdc-card" style={{ padding: 16, borderRadius: 16, boxShadow: "0 12px 32px rgba(26,35,50,0.18)" }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+          <ShieldCheck size={20} color="var(--teal)" style={{ flexShrink: 0, marginTop: 2 }} />
+          <div style={{ fontSize: 14, lineHeight: 1.55 }}>
+            <strong>{temPin ? "PIN de segurança ativo" : "Deseja aumentar sua segurança? Cadastre seu PIN"}</strong>
+            <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>
+              {temPin
+                ? "Seu caderno pede o PIN ao abrir. Você pode trocar ou remover quando quiser."
+                : "Um PIN de 6 dígitos protege o acesso ao seu caderno neste aparelho."}
+            </div>
+          </div>
+        </div>
+        {aberto ? (
+          <form onSubmit={salvar} style={{ display: "grid", gap: 10, marginTop: 14 }}>
+            <CampoPin valor={pin} onChange={setPin} placeholder="novo PIN" autoFocus />
+            <CampoPin valor={confirmacao} onChange={setConfirmacao} placeholder="confirme" />
+            <p style={{ color: "var(--ink-faint)", fontSize: 12, lineHeight: 1.55, margin: 0 }}>{AVISO}</p>
+            {erro && <p style={{ color: "var(--expense)", fontSize: 13, margin: 0 }}>{erro}</p>}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button type="submit" className="cdc-btn-primary" disabled={ocupado} style={{ padding: "10px 14px", fontWeight: 700 }}>
+                {temPin ? "Trocar PIN" : "Cadastrar PIN"}
+              </button>
+              {temPin && (
+                <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={remover} style={{ color: "var(--expense)" }}>Remover PIN</button>
+              )}
+              <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => setAberto(false)}>Cancelar</button>
+            </div>
+          </form>
+        ) : (
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <button type="button" className="cdc-btn-primary" onClick={() => setAberto(true)} style={{ padding: "9px 14px", fontWeight: 700 }}>
+              {temPin ? "Gerenciar PIN" : "Cadastrar PIN"}
+            </button>
+            <button
+              type="button"
+              className="cdc-btn-ghost"
+              onClick={() => { try { sessionStorage.setItem("cdc-pin-convite", "1"); } catch { /* ok */ } setDispensado(true); }}
+            >
+              Agora não
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

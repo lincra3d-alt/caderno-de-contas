@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, CalendarPlus, CheckCircle2, Search, ShieldCheck, Unlock, Users, Wallet } from "lucide-react";
-import { collection, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
+import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
+import { collection, deleteDoc, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { PRECO_ANUAL, PRECO_MENSAL, formatarData, paraData, statusAssinatura } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
+import { criarCodigo, statusCodigo } from "../lib/codigos";
 
 const STATUS = {
   teste: { label: "Em teste", cor: "var(--teal)", fundo: "var(--teal-soft)" },
@@ -18,6 +19,13 @@ export default function AdminAssinantes() {
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(null);
   const [salvando, setSalvando] = useState(null);
+  const [codigos, setCodigos] = useState([]);
+  const [diasCodigo, setDiasCodigo] = useState(7);
+  const [diasPersonalizado, setDiasPersonalizado] = useState("");
+  const [validadeCodigo, setValidadeCodigo] = useState(7);
+  const [gerando, setGerando] = useState(false);
+  const [ultimoCodigo, setUltimoCodigo] = useState(null);
+  const [copiadoCodigo, setCopiadoCodigo] = useState(false);
 
   useEffect(() => {
     return onSnapshot(
@@ -33,6 +41,43 @@ export default function AdminAssinantes() {
       }
     );
   }, []);
+
+  useEffect(() => {
+    return onSnapshot(
+      collection(db, "codigosLiberacao"),
+      (snap) => setCodigos(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (err) => console.error(err)
+    );
+  }, []);
+
+  const codigosOrdenados = useMemo(
+    () => [...codigos].sort((a, b) => (paraData(b.criadoEm)?.getTime() || 0) - (paraData(a.criadoEm)?.getTime() || 0)),
+    [codigos]
+  );
+
+  async function gerarCodigo() {
+    const dias = diasPersonalizado ? parseInt(diasPersonalizado, 10) : diasCodigo;
+    if (!dias || dias < 1 || dias > 3650) { setErro("Informe quantos dias o código libera (1 a 3650)."); return; }
+    if (!validadeCodigo || validadeCodigo < 1 || validadeCodigo > 90) { setErro("A validade para uso deve ser de 1 a 90 dias."); return; }
+    setGerando(true); setErro(null);
+    try {
+      const codigo = await criarCodigo(dias, validadeCodigo);
+      setUltimoCodigo({ codigo, dias });
+      setCopiadoCodigo(false);
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível gerar o código. Confira as regras do Firestore.");
+    } finally { setGerando(false); }
+  }
+
+  async function copiarCodigo(codigo) {
+    try { await navigator.clipboard.writeText(codigo); setCopiadoCodigo(true); setTimeout(() => setCopiadoCodigo(false), 2000); } catch { /* ok */ }
+  }
+
+  async function apagarCodigo(codigo) {
+    try { await deleteDoc(doc(db, "codigosLiberacao", codigo.id)); }
+    catch (err) { console.error(err); setErro("Não foi possível apagar o código."); }
+  }
 
   const ordenados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -184,6 +229,96 @@ export default function AdminAssinantes() {
                             </button>
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => alternarBloqueio(a)} style={{ color: a.bloqueado ? "var(--income)" : "var(--expense)" }}>
                               {a.bloqueado ? <Unlock size={15} /> : <Ban size={15} />} {a.bloqueado ? "Desbloquear" : "Bloquear"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="cdc-card" style={{ padding: 20, marginTop: 22 }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 6 }}>
+            <KeyRound size={19} color="var(--teal)" />
+            <h2 style={{ fontSize: 18, margin: 0 }}>Códigos de liberação</h2>
+          </div>
+          <p style={{ color: "var(--ink-soft)", fontSize: 13, margin: "0 0 16px", lineHeight: 1.6 }}>
+            Para emergências: gere um código, mande para a pessoa e ela resgata na tela de acesso vencido.
+            Cada código vale uma vez só e expira se não for usado dentro da validade.
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-soft)", marginBottom: 6 }}>Dias que libera</div>
+              <div style={{ display: "flex", gap: 7 }}>
+                {[1, 7, 30].map((d) => (
+                  <button key={d} type="button" className="cdc-btn-ghost" onClick={() => { setDiasCodigo(d); setDiasPersonalizado(""); }}
+                    style={!diasPersonalizado && diasCodigo === d ? { borderColor: "var(--teal)", color: "var(--teal)", fontWeight: 800 } : undefined}>
+                    {d} {d === 1 ? "dia" : "dias"}
+                  </button>
+                ))}
+                <input className="cdc-input" type="number" min="1" max="3650" value={diasPersonalizado}
+                  onChange={(e) => setDiasPersonalizado(e.target.value)} placeholder="outro" style={{ width: 92 }} />
+              </div>
+            </div>
+            <label style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-soft)" }}>
+              Validade para uso (dias)
+              <input className="cdc-input" type="number" min="1" max="90" value={validadeCodigo}
+                onChange={(e) => setValidadeCodigo(parseInt(e.target.value, 10) || "")} style={{ width: 92, marginTop: 6, display: "block" }} />
+            </label>
+            <button type="button" className="cdc-btn-primary" disabled={gerando} onClick={gerarCodigo} style={{ padding: "11px 16px", fontWeight: 700 }}>
+              <KeyRound size={15} /> {gerando ? "Gerando..." : "Gerar código"}
+            </button>
+          </div>
+          {ultimoCodigo && (
+            <div style={{ marginTop: 16, background: "var(--teal-soft)", borderRadius: 12, padding: "14px 16px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+              <code style={{ fontSize: 20, fontWeight: 800, letterSpacing: "0.08em" }}>{ultimoCodigo.codigo}</code>
+              <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>libera {ultimoCodigo.dias} dia(s), uso único</span>
+              <button type="button" className="cdc-btn-ghost" onClick={() => copiarCodigo(ultimoCodigo.codigo)} style={{ marginLeft: "auto" }}>
+                {copiadoCodigo ? <Check size={15} /> : <Copy size={15} />} {copiadoCodigo ? "Copiado" : "Copiar"}
+              </button>
+            </div>
+          )}
+          {codigosOrdenados.length > 0 && (
+            <div style={{ overflowX: "auto", marginTop: 18 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720, fontSize: 13 }}>
+                <thead>
+                  <tr style={{ color: "var(--ink-faint)", textAlign: "left", borderBottom: "1px solid var(--line)" }}>
+                    <th style={{ padding: "10px 8px" }}>Código</th>
+                    <th style={{ padding: "10px 8px" }}>Libera</th>
+                    <th style={{ padding: "10px 8px" }}>Criado em</th>
+                    <th style={{ padding: "10px 8px" }}>Expira em</th>
+                    <th style={{ padding: "10px 8px" }}>Status</th>
+                    <th style={{ padding: "10px 8px", textAlign: "right" }}>Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {codigosOrdenados.map((c) => {
+                    const status = statusCodigo(c);
+                    const visual = status === "ativo"
+                      ? { label: "Ativo", cor: "var(--teal)", fundo: "var(--teal-soft)" }
+                      : status === "usado"
+                        ? { label: `Usado em ${formatarData(c.usadoEm)}`, cor: "var(--ink-soft)", fundo: "var(--paper-dark)" }
+                        : { label: "Expirado", cor: "var(--expense)", fundo: "var(--expense-soft)" };
+                    return (
+                      <tr key={c.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                        <td style={{ padding: "12px 8px" }}><code style={{ fontWeight: 700, letterSpacing: "0.05em" }}>{c.id}</code></td>
+                        <td style={{ padding: "12px 8px" }}>{c.dias} dia(s)</td>
+                        <td style={{ padding: "12px 8px" }}>{formatarData(c.criadoEm)}</td>
+                        <td style={{ padding: "12px 8px" }}>{formatarData(c.expiraEm)}</td>
+                        <td style={{ padding: "12px 8px" }}>
+                          <span style={{ display: "inline-flex", borderRadius: 999, padding: "4px 9px", fontWeight: 700, color: visual.cor, background: visual.fundo }}>{visual.label}</span>
+                        </td>
+                        <td style={{ padding: "12px 8px" }}>
+                          <div style={{ display: "flex", gap: 7, justifyContent: "flex-end" }}>
+                            {status === "ativo" && (
+                              <button type="button" className="cdc-btn-ghost" onClick={() => copiarCodigo(c.id)}><Copy size={15} /> Copiar</button>
+                            )}
+                            <button type="button" className="cdc-btn-ghost" onClick={() => apagarCodigo(c)} style={{ color: "var(--expense)" }}>
+                              <Trash2 size={15} /> Apagar
                             </button>
                           </div>
                         </td>

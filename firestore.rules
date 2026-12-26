@@ -50,6 +50,34 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+// Resgate de código de liberação, na mesma transação que marca o
+    // código como usado. A regra confere: código existia, estava livre e
+    // dentro da validade; depois da transação ele está marcado com o uid
+    // de quem resgatou; e o novo pagoAte não passa da base (pagoAte atual
+    // ou agora, o que for maior) mais os dias do código, com 1h de folga
+    // para diferença de relógio entre aparelho e servidor. Limitação:
+    // essa folga permite no máximo 1h além dos dias do código; a soma
+    // exata ao segundo não é garantível porque o cliente calcula a data.
+    function resgateCodigoValido(userId) {
+      let codigoId = request.resource.data.get('ultimoCodigo', '');
+      let codigo = get(/databases/$(database)/documents/codigosLiberacao/$(codigoId)).data;
+      let codigoDepois = getAfter(/databases/$(database)/documents/codigosLiberacao/$(codigoId)).data;
+      let base = (resource.data.pagoAte is timestamp && resource.data.pagoAte > request.time)
+                 ? resource.data.pagoAte : request.time;
+      return signedIn() && uid() == userId
+             && resource.data.bloqueado == false
+             && changed().hasOnly(['pagoAte', 'plano', 'ultimoCodigo'])
+             && codigoId is string && codigoId.size() == 14
+             && codigo.usadoPor == null
+             && codigo.expiraEm is timestamp && codigo.expiraEm > request.time
+             && codigoDepois.usadoPor == uid()
+             && request.resource.data.pagoAte is timestamp
+             && request.resource.data.pagoAte > request.time
+             && request.resource.data.pagoAte <= base + duration.value(codigo.dias, 'd') + duration.value(1, 'h')
+             && ((codigo.dias >= 365 && request.resource.data.plano == 'anual')
+                 || (codigo.dias < 365 && request.resource.data.plano == 'mensal'));
+    }
+
     // Assinatura de cada pessoa. Ela cria o próprio cadastro inicial com
     // 7 dias de teste; só o administrador altera plano, pagoAte e bloqueio.
     match /assinantes/{userId} {
@@ -69,16 +97,64 @@ service cloud.firestore {
                     && request.resource.data.bloqueado == false
                     && ((isAdmin() && request.resource.data.plano == 'admin')
                         || (!isAdmin() && request.resource.data.plano == 'teste'));
-      allow update: if isAdmin()
-                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano'])
-                    && request.resource.data.nome == resource.data.nome
-                    && request.resource.data.email == resource.data.email
-                    && request.resource.data.criadoEm == resource.data.criadoEm
-                    && request.resource.data.testeAte == resource.data.testeAte
-                    && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
-                    && request.resource.data.bloqueado is bool
-                    && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin'];
+      allow update: if (
+                      isAdmin()
+                      && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'ultimoCodigo'])
+                      && request.resource.data.nome == resource.data.nome
+                      && request.resource.data.email == resource.data.email
+                      && request.resource.data.criadoEm == resource.data.criadoEm
+                      && request.resource.data.testeAte == resource.data.testeAte
+                      && request.resource.data.get('ultimoCodigo', '') == resource.data.get('ultimoCodigo', '')
+                      && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
+                      && request.resource.data.bloqueado is bool
+                      && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin']
+                    ) || resgateCodigoValido(userId);
       allow delete: if isAdmin();
+    }
+
+
+    // Códigos de liberação de emergência. Só o administrador cria, lista
+    // e apaga. Quem está logado consegue ler um código específico (se
+    // souber o código) e resgatar, marcando usadoPor com o próprio uid
+    // na mesma transação que atualiza a própria assinatura.
+    match /codigosLiberacao/{codigo} {
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+                    && codigo.size() == 14
+                    && request.resource.data.keys().hasOnly(['dias', 'criadoEm', 'expiraEm', 'usadoPor', 'usadoEm'])
+                    && request.resource.data.dias is int
+                    && request.resource.data.dias >= 1 && request.resource.data.dias <= 3650
+                    && request.resource.data.criadoEm == request.time
+                    && request.resource.data.expiraEm is timestamp
+                    && request.resource.data.expiraEm > request.time
+                    && request.resource.data.expiraEm <= request.time + duration.value(90, 'd')
+                    && request.resource.data.usadoPor == null
+                    && request.resource.data.usadoEm == null;
+      allow update: if signedIn()
+                    && resource.data.usadoPor == null
+                    && resource.data.expiraEm is timestamp
+                    && resource.data.expiraEm > request.time
+                    && changed().hasOnly(['usadoPor', 'usadoEm'])
+                    && request.resource.data.usadoPor == uid()
+                    && request.resource.data.usadoEm == request.time
+                    && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.get('ultimoCodigo', '') == codigo;
+      allow delete: if isAdmin();
+    }
+
+    // PIN de 6 dígitos (hash SHA-256 com salt do uid, nunca texto puro).
+    // Só o dono lê, cria, troca e apaga o próprio PIN. Não exige
+    // assinatura liberada: o administrador cadastra antes de abrir o
+    // painel e quem está vencido continua dono do próprio PIN.
+    match /pins/{userId} {
+      allow get: if signedIn() && uid() == userId;
+      allow list: if false;
+      allow create, update: if signedIn() && uid() == userId
+                            && request.resource.data.keys().hasOnly(['hash', 'atualizadoEm'])
+                            && request.resource.data.hash is string
+                            && request.resource.data.hash.size() == 64
+                            && request.resource.data.atualizadoEm == request.time;
+      allow delete: if signedIn() && uid() == userId;
     }
 
     // Documento privado de cada pessoa (lista dos cadernos dela).
