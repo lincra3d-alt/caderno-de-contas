@@ -3,9 +3,19 @@ import { CheckCircle2, Circle, PartyPopper } from "lucide-react";
 import { db } from "../firebase";
 import { doc, onSnapshot } from "firebase/firestore";
 import { theme, cardShadow, globalStyle, formatBRL, formatDateShort } from "../lib/theme";
+import { shareExpirado } from "../lib/shareLink";
 
 export default function ShareView({ id }) {
   const [data, setData] = useState(undefined); // undefined = loading, null = not found
+
+  // Link de acompanhamento não é para buscador indexar.
+  useEffect(() => {
+    const meta = document.createElement("meta");
+    meta.name = "robots";
+    meta.content = "noindex, nofollow";
+    document.head.appendChild(meta);
+    return () => meta.remove();
+  }, []);
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -18,6 +28,22 @@ export default function ShareView({ id }) {
 
   if (data === undefined) {
     return <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)" }} />;
+  }
+
+  // Expirado não mostra nada, mesmo que as regras ainda deixem ler
+  // (regras de transição). Nas regras completas a leitura já é negada
+  // e cai no "não encontrado" abaixo.
+  if (data !== null && shareExpirado(data)) {
+    return (
+      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter', sans-serif", padding: 24 }}>
+        <style>{globalStyle}</style>
+        <div style={{ textAlign: "center", color: "var(--ink-soft)", fontSize: 14, lineHeight: 1.6 }}>
+          Este link expirou.
+          <br />
+          Peça um link novo para quem compartilhou com você.
+        </div>
+      </div>
+    );
   }
 
   if (data === null) {

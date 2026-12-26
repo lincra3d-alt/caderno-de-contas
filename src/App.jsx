@@ -5,6 +5,7 @@ import { useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import BancosSection from "./components/BancosSection";
 import { bancosEmUso, bancoDoLancamento, bancoDoCartao, infoBanco } from "./lib/bancos";
+import { expiracaoShare } from "./lib/shareLink";
 import { faturaMesDaCompra, faturaPrevista, somarMeses, mesDoLancamento, diferencaMeses, mesDeHoje, vencimentoDaFatura } from "./lib/fatura";
 import BancoLogo from "./components/BancoLogo";
 import CompareView from "./components/CompareView";
@@ -1399,6 +1400,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               parcelas: groupEntries.map((g) => ({ index: g.installmentIndex, date: g.date, status: g.status || "pago" })),
               ownerId: user.uid,
               updatedAt: Date.now(),
+              // Mexer na parcela renova a expiração do link público
+              // (e dá expiração a link antigo que ainda não tinha).
+              expiresAt: expiracaoShare(groupEntries.map((g) => g.date)),
             },
             { merge: true }
           ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));
@@ -1437,6 +1441,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               parcelas: groupEntries.map((g) => ({ index: g.installmentIndex, date: g.date, status: g.status || "pago" })),
               ownerId: user.uid,
               updatedAt: Date.now(),
+              // Mexer na parcela renova a expiração do link público
+              // (e dá expiração a link antigo que ainda não tinha).
+              expiresAt: expiracaoShare(groupEntries.map((g) => g.date)),
             },
             { merge: true }
           ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));

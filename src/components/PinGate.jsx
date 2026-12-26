@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import { signOutUser } from "../firebase";
 import {
+  buscarPin,
   conferirPin,
   marcarDesbloqueado,
   pinValido,
@@ -173,13 +174,39 @@ export default function PinGate({ user, admin, registro, modoInicial, erroLeitur
 
 // Formulário de cadastrar, trocar e remover o PIN. Usado pelo convite
 // (PinBanner) e pelas configurações (PinSettings), para o comportamento
-// ser o mesmo nos dois lugares. Administrador troca, mas não remove:
-// para ele o PIN é obrigatório.
+// ser o mesmo nos dois lugares. Quem já tem PIN precisa digitar o PIN
+// atual para trocar ou remover: PIN atual errado não troca nem remove.
+// A conferência busca o registro na hora, para não usar estado velho.
+// Administrador troca (com o PIN atual), mas não remove: para ele o
+// PIN é obrigatório. Quem esqueceu usa a recuperação com reautenticação
+// Google na tela de desbloqueio.
 function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
+  const [pinAtual, setPinAtual] = useState("");
   const [pin, setPin] = useState("");
   const [confirmacao, setConfirmacao] = useState("");
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+
+  // Retorna true só se o PIN atual digitado confere. Sem PIN cadastrado,
+  // não há o que conferir (cadastro inicial).
+  async function conferirAtual() {
+    if (!temPin) return true;
+    if (!pinValido(pinAtual)) {
+      setErro("Digite seu PIN atual de 6 dígitos para continuar.");
+      return false;
+    }
+    const registro = await buscarPin(user.uid);
+    if (!registro?.hash) {
+      setErro("Não foi possível conferir seu PIN atual. Tente de novo.");
+      return false;
+    }
+    if (!(await conferirPin(user.uid, pinAtual, registro))) {
+      setErro("PIN atual incorreto. Nada foi alterado.");
+      setPinAtual("");
+      return false;
+    }
+    return true;
+  }
 
   async function salvar(e) {
     e.preventDefault();
@@ -188,8 +215,9 @@ function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
     if (pin !== confirmacao) return setErro("A confirmação não bate com o PIN.");
     setOcupado(true);
     try {
+      if (!(await conferirAtual())) return;
       await salvarPin(user.uid, pin);
-      setPin(""); setConfirmacao("");
+      setPinAtual(""); setPin(""); setConfirmacao("");
       onMudou?.(temPin ? "trocado" : "cadastrado");
       onFechar?.();
     } catch (err) {
@@ -202,7 +230,9 @@ function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
     setErro(null);
     setOcupado(true);
     try {
+      if (!(await conferirAtual())) return;
       await removerPin(user.uid);
+      setPinAtual("");
       onMudou?.("removido");
       onFechar?.();
     } catch (err) {
@@ -213,7 +243,8 @@ function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
 
   return (
     <form onSubmit={salvar} style={{ display: "grid", gap: 10, marginTop: 14 }}>
-      <CampoPin valor={pin} onChange={setPin} placeholder="novo PIN" autoFocus />
+      {temPin && <CampoPin valor={pinAtual} onChange={setPinAtual} placeholder="PIN atual" autoFocus />}
+      <CampoPin valor={pin} onChange={setPin} placeholder="novo PIN" autoFocus={!temPin} />
       <CampoPin valor={confirmacao} onChange={setConfirmacao} placeholder="confirme" />
       <p style={{ color: "var(--ink-faint)", fontSize: 12, lineHeight: 1.55, margin: 0 }}>{AVISO}</p>
       {erro && <p style={{ color: "var(--expense)", fontSize: 13, margin: 0 }}>{erro}</p>}
@@ -257,9 +288,9 @@ export function PinSettings({ user, temPin, admin, onMudou }) {
           </div>
           <div style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.55, marginTop: 2 }}>
             {admin
-              ? "Como administrador, o PIN é obrigatório e é pedido ao abrir o painel. Você pode trocar quando quiser."
+              ? "Como administrador, o PIN é obrigatório e é pedido ao abrir o painel. Para trocar, informe o PIN atual."
               : temPin
-                ? "Seu caderno pede o PIN de 6 dígitos ao abrir. Você pode trocar ou remover quando quiser."
+                ? "Seu caderno pede o PIN de 6 dígitos ao abrir. Para trocar ou remover, informe o PIN atual."
                 : "Um PIN de 6 dígitos protege o acesso ao seu caderno neste aparelho. Cadastre quando quiser, aqui nas configurações."}
           </div>
           {aviso && <div style={{ fontSize: 13, color: "var(--income)", fontWeight: 600, marginTop: 6 }}>{aviso}</div>}
@@ -303,7 +334,7 @@ export function PinBanner({ user, temPin, onMudou }) {
             <strong>{temPin ? "PIN de segurança ativo" : "Deseja aumentar sua segurança? Cadastre seu PIN"}</strong>
             <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>
               {temPin
-                ? "Seu caderno pede o PIN ao abrir. Você pode trocar ou remover quando quiser, aqui ou nas configurações."
+                ? "Seu caderno pede o PIN ao abrir. Para trocar ou remover, informe o PIN atual, aqui ou nas configurações."
                 : "Um PIN de 6 dígitos protege o acesso ao seu caderno neste aparelho. Se deixar para depois, ele fica nas configurações."}
             </div>
           </div>

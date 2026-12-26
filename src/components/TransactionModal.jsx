@@ -13,6 +13,7 @@ import { hojeISO } from "../lib/saldoContas";
 import RegraDiaCampos from "./RegraDiaCampos";
 import { EscolherConta } from "./PagarDialog";
 import { textoRegra } from "../lib/diasUteis";
+import { expiracaoShare } from "../lib/shareLink";
 
 const SCOPES = [
   ["este", "Só este mês"],
@@ -192,6 +193,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
         sharedByName: entry.authorName || null,
         ownerId: auth.currentUser?.uid || null,
         updatedAt: Date.now(),
+        // Link público expira 180 dias após a última parcela;
+        // compartilhar de novo renova. Ver src/lib/shareLink.js.
+        expiresAt: expiracaoShare(group.map((g) => g.date)),
       });
       const url = `${window.location.origin}/share/${entry.installmentGroupId}`;
       await navigator.clipboard.writeText(url);
@@ -222,6 +226,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
         sharedByName: parte.authorName || entry.authorName || null,
         ownerId: auth.currentUser?.uid || null,
         updatedAt: Date.now(),
+        expiresAt: expiracaoShare([parte.date]),
       });
       const url = `${window.location.origin}/share/${parte.id}`;
       await navigator.clipboard.writeText(url);

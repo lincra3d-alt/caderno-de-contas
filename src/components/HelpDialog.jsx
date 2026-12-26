@@ -112,7 +112,7 @@ const FAQ = [
   },
   {
     p: "Como mandar o acompanhamento de uma parcela para alguém?",
-    r: "Abra uma compra parcelada e use a opção de compartilhar. O app copia um link que a pessoa abre sem login e acompanha quais parcelas já foram pagas.",
+    r: "Abra uma compra parcelada e use a opção de compartilhar. O app copia um link que a pessoa abre sem login e acompanha quais parcelas já foram pagas. O link expira 180 dias depois da última parcela; compartilhar de novo renova o prazo. Quem tiver o link consegue ver, então mande só para a pessoa certa.",
     chaves: ["link", "acompanhar parcela", "mandar parcela", "devendo", "me deve", "emprest"],
   },
   {

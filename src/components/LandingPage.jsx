@@ -28,6 +28,7 @@ import TutorialVideo from "./TutorialVideo";
 import { TUTORIAIS, TUTORIAIS_VITRINE } from "../lib/tutoriais";
 import { signInWithGoogle } from "../firebase";
 import { parseRapido } from "../lib/quickParse";
+import { PRAZO_LIBERACAO } from "../lib/assinatura";
 import { theme, globalStyle, formatBRL, formatDateShort } from "../lib/theme";
 
 const FRASES = ["almoço 45 no crédito nubank", "uber 23,50 ontem", "recebi salário 3200", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
@@ -570,6 +571,7 @@ export default function LandingPage() {
               <span><ShieldCheck size={15} /> Sem criar senha</span>
               <span><Smartphone size={15} /> Celular e computador</span>
               <span><CheckCircle2 size={15} /> 7 dias grátis, sem cartão</span>
+              <span><CheckCircle2 size={15} /> Aviso antes do teste acabar</span>
             </div>
           </div>
           <HeroShot />
@@ -626,7 +628,7 @@ export default function LandingPage() {
           <div style={{ textAlign: "center" }}>
             <div className="lp-kicker">Preço simples</div>
             <h2 className="lp-h2">Teste por 7 dias. Depois, escolha seu plano.</h2>
-            <p className="lp-sub" style={{ margin: "0 auto" }}>Sem cartão para começar e sem cobrança automática. Você só paga se decidir continuar.</p>
+            <p className="lp-sub" style={{ margin: "0 auto" }}>Sem cartão para começar e sem cobrança automática. O app avisa antes do teste acabar e antes da renovação vencer, e você só paga se decidir continuar.</p>
           </div>
           <div className="lp-pricing">
             <article className="lp-price">
@@ -636,6 +638,7 @@ export default function LandingPage() {
               <ul>
                 <li><BadgeCheck size={17} color="var(--teal)" /> 7 dias grátis, sem cartão</li>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento via Pix</li>
               </ul>
               {botaoGoogle("Começar teste grátis")}
@@ -650,6 +653,7 @@ export default function LandingPage() {
               <ul>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Recompensa de quem continua</li>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
               </ul>
               {botaoGoogle("Começar teste grátis")}
@@ -667,11 +671,11 @@ export default function LandingPage() {
             </details>
             <details>
               <summary>Como funciona o teste de 7 dias?</summary>
-              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Se você não assinar, o acesso pausa no fim do período e seus dados continuam guardados para quando voltar.</p>
+              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Dentro do app, um aviso mostra quantos dias faltam e fica mais visível nos últimos 2 dias, para o fim do teste não pegar você de surpresa. Se você não assinar, o acesso pausa no fim do período e seus dados continuam guardados para quando voltar.</p>
             </details>
             <details>
               <summary>Como eu pago depois do teste?</summary>
-              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, o plano mensal custa R$ 9,90. Após o primeiro mês pago, o plano anual de R$ 99,90 é desbloqueado como recompensa, com 2 meses grátis em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado.</p>
+              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, o plano mensal custa R$ 9,90. Após o primeiro mês pago, o plano anual de R$ 99,90 é desbloqueado como recompensa, com 2 meses grátis em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado {PRAZO_LIBERACAO} após o envio. Quem já assina também é avisado dentro do app uma semana antes de o plano vencer, para renovar sem interrupção.</p>
             </details>
             <details>
               <summary>Posso apagar minha conta e meus dados?</summary>

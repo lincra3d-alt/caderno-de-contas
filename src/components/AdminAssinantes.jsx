@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
 import { collection, deleteDoc, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, formatarData, paraData, statusAssinatura } from "../lib/assinatura";
+import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, baseLiberacao, formatarData, paraData, statusAssinatura } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
 import { criarCodigo, statusCodigo } from "../lib/codigos";
 
@@ -10,6 +10,7 @@ const STATUS = {
   admin: { label: "Administrador", cor: "#fff", fundo: "var(--ink)" },
   teste: { label: "Em teste", cor: "var(--teal)", fundo: "var(--teal-soft)" },
   pagante: { label: "Pagante", cor: "var(--income)", fundo: "var(--income-soft)" },
+  liberado: { label: "Liberado por código", cor: "var(--teal)", fundo: "var(--teal-soft)" },
   vencido: { label: "Vencido", cor: "var(--expense)", fundo: "var(--expense-soft)" },
   bloqueado: { label: "Bloqueado", cor: "#fff", fundo: "var(--expense)" },
 };
@@ -100,12 +101,13 @@ export default function AdminAssinantes() {
   );
 
   const totais = useMemo(() => {
-    const contagem = { teste: 0, pagante: 0, vencido: 0, bloqueado: 0 };
+    const contagem = { teste: 0, pagante: 0, liberado: 0, vencido: 0, bloqueado: 0 };
     let receitaMensalEstimada = 0;
     assinantes.forEach((a) => {
       if (assinanteEhAdmin(a)) return;
       const status = statusAssinatura(a);
       if (contagem[status] !== undefined) contagem[status] += 1;
+      // Só pagamento real entra na receita: liberado por código não conta.
       if (status === "pagante") {
         receitaMensalEstimada += a.plano === "anual" ? PRECO_ANUAL / 12 : PRECO_MENSAL;
       }
@@ -118,13 +120,16 @@ export default function AdminAssinantes() {
     setSalvando(assinante.id);
     setErro(null);
     try {
-      const agora = new Date();
-      const pagoAteAtual = paraData(assinante.pagoAte);
-      const base = pagoAteAtual && pagoAteAtual > agora ? pagoAteAtual : agora;
+      // Soma a partir do fim do teste vigente ou do pagoAte vigente,
+      // o que for maior: pagar durante o teste não apaga os dias de
+      // teste que restavam. Liberar pelo painel é confirmar pagamento
+      // real, então marca pagouDeVerdade (desbloqueia o anual).
+      const base = baseLiberacao(assinante);
       const novoPagoAte = new Date(base.getTime() + dias * 24 * 60 * 60 * 1000);
       await updateDoc(doc(db, "assinantes", assinante.id), {
         pagoAte: Timestamp.fromDate(novoPagoAte),
         plano: dias >= 365 ? "anual" : "mensal",
+        pagouDeVerdade: true,
         bloqueado: false,
       });
     } catch (err) {
@@ -152,6 +157,7 @@ export default function AdminAssinantes() {
   const cards = [
     { label: "Em teste", valor: totais.teste, Icon: Users },
     { label: "Pagantes", valor: totais.pagante, Icon: CheckCircle2 },
+    { label: "Liberados por código", valor: totais.liberado, Icon: KeyRound },
     { label: "Vencidos", valor: totais.vencido, Icon: Ban },
     { label: "Receita mensal estimada", valor: formatBRL(totais.receitaMensalEstimada), Icon: Wallet },
   ];
@@ -211,7 +217,7 @@ export default function AdminAssinantes() {
                     <th style={{ padding: "10px 8px" }}>Assinante</th>
                     <th style={{ padding: "10px 8px" }}>Cadastro</th>
                     <th style={{ padding: "10px 8px" }}>Fim do teste</th>
-                    <th style={{ padding: "10px 8px" }}>Pago até</th>
+                    <th style={{ padding: "10px 8px" }}>Acesso até</th>
                     <th style={{ padding: "10px 8px" }}>Plano</th>
                     <th style={{ padding: "10px 8px" }}>Status</th>
                     <th style={{ padding: "10px 8px", textAlign: "right" }}>Ações</th>
@@ -232,7 +238,7 @@ export default function AdminAssinantes() {
                         <td style={{ padding: "13px 8px" }}>{formatarData(a.criadoEm)}</td>
                         <td style={{ padding: "13px 8px" }}>{admin ? "—" : formatarData(a.testeAte)}</td>
                         <td style={{ padding: "13px 8px", fontWeight: 700 }}>{admin ? "—" : formatarData(a.pagoAte)}</td>
-                        <td style={{ padding: "13px 8px", textTransform: admin ? "none" : "capitalize" }}>{admin ? "Administrador" : a.plano || "teste"}</td>
+                        <td style={{ padding: "13px 8px", textTransform: admin ? "none" : "capitalize" }}>{admin ? "Administrador" : a.plano === "codigo" ? "Código" : a.plano || "teste"}</td>
                         <td style={{ padding: "13px 8px" }}>
                           <span style={{ display: "inline-flex", borderRadius: 999, padding: "4px 9px", fontWeight: 700, color: visual.cor, background: visual.fundo }}>{visual.label}</span>
                         </td>

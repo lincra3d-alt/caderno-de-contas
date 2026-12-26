@@ -10,6 +10,10 @@ export const PRECO_ANUAL = 99.9;
 export const CHAVE_PIX = "e4a97966-24b0-4644-bff7-ee90f075de24";
 export const BENEFICIARIO_PIX = "Robson da Silva Adriano";
 export const EMAIL_SUPORTE = "moneyday3d@gmail.com";
+// Prazo prometido ao cliente para liberar o acesso depois que ele envia
+// o comprovante do Pix para o suporte. Texto editável num lugar só: é
+// exibido na tela de acesso vencido, no modal de planos e na landing.
+export const PRAZO_LIBERACAO = "em até 24 horas úteis";
 
 export function ehAdmin(user) {
   return Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
@@ -34,11 +38,38 @@ export function paraData(valor) {
   return Number.isNaN(data.getTime()) ? null : data;
 }
 
+// Pagamento real é diferente de liberação por código de emergência:
+// quem só resgatou código tem acesso até pagoAte, mas nunca pagou, então
+// não conta como pagante, não entra na receita e não desbloqueia o anual.
+// O campo pagouDeVerdade é gravado pelo painel ao liberar um pagamento
+// confirmado e preservado no resgate de código. Cadastros antigos, sem o
+// campo: pagoAte sem ultimoCodigo indica liberação pelo painel (pagamento);
+// com ultimoCodigo, a última liberação foi por código.
+export function pagouDeVerdade(assinante) {
+  if (!assinante) return false;
+  if (typeof assinante.pagouDeVerdade === "boolean") return assinante.pagouDeVerdade;
+  return Boolean(assinante.pagoAte && !assinante.ultimoCodigo);
+}
+
+// Base para somar dias de uma liberação (pagamento confirmado no painel
+// ou resgate de código): a maior data entre agora, o pagoAte vigente e o
+// fim do teste vigente. Assim, quem paga ou resgata código durante o
+// teste não perde os dias de teste que ainda restavam, e quem renova
+// antes do vencimento não perde os dias já pagos/liberados.
+export function baseLiberacao(assinante, agora = new Date()) {
+  let base = agora;
+  const pagoAte = paraData(assinante?.pagoAte);
+  if (pagoAte && pagoAte > base) base = pagoAte;
+  const testeAte = paraData(assinante?.testeAte);
+  if (testeAte && testeAte > base) base = testeAte;
+  return base;
+}
+
 export function statusAssinatura(assinante, agora = new Date()) {
   if (!assinante) return "sem-cadastro";
   if (assinante.bloqueado) return "bloqueado";
   const pagoAte = paraData(assinante.pagoAte);
-  if (pagoAte && pagoAte > agora) return "pagante";
+  if (pagoAte && pagoAte > agora) return pagouDeVerdade(assinante) ? "pagante" : "liberado";
   const testeAte = paraData(assinante.testeAte);
   if (testeAte && testeAte > agora) return "teste";
   return "vencido";
@@ -47,7 +78,7 @@ export function statusAssinatura(assinante, agora = new Date()) {
 export function acessoLiberado(user, assinante, agora = new Date()) {
   if (ehAdmin(user)) return true;
   const status = statusAssinatura(assinante, agora);
-  return status === "teste" || status === "pagante";
+  return status === "teste" || status === "pagante" || status === "liberado";
 }
 
 // Dias inteiros que faltam até uma data, arredondando para cima:
@@ -63,8 +94,9 @@ export function diasRestantesTeste(assinante, agora = new Date()) {
   return diasRestantesAte(assinante?.testeAte, agora);
 }
 
-// Dias que faltam para o plano pago vencer. Null se nunca pagou ou se
-// já venceu (aí quem vale é a tela de acesso vencido, sem aviso duplicado).
+// Dias que faltam para o acesso liberado (pagamento ou código) vencer.
+// Null se nunca foi liberado ou se já venceu (aí quem vale é a tela de
+// acesso vencido, sem aviso duplicado).
 export function diasRestantesPlano(assinante, agora = new Date()) {
   return diasRestantesAte(assinante?.pagoAte, agora);
 }

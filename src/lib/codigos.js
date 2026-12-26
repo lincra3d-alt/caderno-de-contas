@@ -2,7 +2,7 @@
 // Uso único, com dias de acesso e validade para resgate.
 import { doc, runTransaction, serverTimestamp, setDoc, Timestamp } from "firebase/firestore";
 import { db } from "../firebase";
-import { paraData } from "./assinatura";
+import { baseLiberacao, pagouDeVerdade, paraData } from "./assinatura";
 
 // Sem caracteres confusos (0/O, 1/I/L).
 const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -51,8 +51,12 @@ export function statusCodigo(codigo, agora = new Date()) {
   return "ativo";
 }
 
-// Resgata em transação: marca o código como usado e soma os dias ao
-// pagoAte (a partir de hoje se já vencido). As regras do Firestore
+// Resgata em transação: marca o código como usado e soma os dias a
+// partir da maior data entre hoje, o pagoAte vigente e o fim do teste
+// vigente, para não apagar dias de teste ou de acesso que restavam.
+// Código não é pagamento: preserva pagouDeVerdade e, para quem nunca
+// pagou, grava plano "codigo" em vez de mensal/anual, então não
+// desbloqueia o anual nem conta como pagante. As regras do Firestore
 // conferem a consistência dos dois documentos na mesma transação.
 export async function resgatarCodigo(user, texto) {
   const codigo = normalizarCodigo(texto);
@@ -69,14 +73,14 @@ export async function resgatarCodigo(user, texto) {
     if (!snapAssinante.exists()) throw new Error("sem-assinatura");
     const assinante = snapAssinante.data();
     if (assinante.bloqueado) throw new Error("conta-bloqueada");
-    const agora = new Date();
-    const pagoAteAtual = paraData(assinante.pagoAte);
-    const base = pagoAteAtual && pagoAteAtual > agora ? pagoAteAtual : agora;
+    const base = baseLiberacao(assinante);
     const novoPagoAte = new Date(base.getTime() + dados.dias * 24 * 60 * 60 * 1000);
+    const jaPagou = pagouDeVerdade(assinante);
     tx.update(refCodigo, { usadoPor: user.uid, usadoEm: serverTimestamp() });
     tx.update(refAssinante, {
       pagoAte: Timestamp.fromDate(novoPagoAte),
-      plano: dados.dias >= 365 ? "anual" : "mensal",
+      plano: jaPagou ? (assinante.plano === "anual" ? "anual" : "mensal") : "codigo",
+      pagouDeVerdade: jaPagou,
       ultimoCodigo: codigo,
     });
     return { dias: dados.dias, pagoAte: novoPagoAte };

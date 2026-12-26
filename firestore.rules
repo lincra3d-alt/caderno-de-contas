@@ -53,20 +53,32 @@ service cloud.firestore {
 // Resgate de código de liberação, na mesma transação que marca o
     // código como usado. A regra confere: código existia, estava livre e
     // dentro da validade; depois da transação ele está marcado com o uid
-    // de quem resgatou; e o novo pagoAte não passa da base (pagoAte atual
-    // ou agora, o que for maior) mais os dias do código, com 1h de folga
-    // para diferença de relógio entre aparelho e servidor. Limitação:
-    // essa folga permite no máximo 1h além dos dias do código; a soma
-    // exata ao segundo não é garantível porque o cliente calcula a data.
+    // de quem resgatou; e o novo pagoAte não passa da base mais os dias
+    // do código, com 1h de folga para diferença de relógio entre aparelho
+    // e servidor. A base é a maior data entre agora, o pagoAte vigente e
+    // o fim do teste vigente: resgatar durante o teste não apaga os dias
+    // de teste que restavam. Limitação: essa folga permite no máximo 1h
+    // além dos dias do código; a soma exata ao segundo não é garantível
+    // porque o cliente calcula a data.
+    // Código não é pagamento: pagouDeVerdade precisa sair igual ao que
+    // já era (cadastros antigos sem o campo: pagoAte sem ultimoCodigo
+    // conta como pagamento pelo painel) e quem nunca pagou fica com
+    // plano 'codigo', nunca mensal/anual, então código não desbloqueia
+    // o anual nem conta como pagante.
     function resgateCodigoValido(userId) {
       let codigoId = request.resource.data.get('ultimoCodigo', '');
       let codigo = get(/databases/$(database)/documents/codigosLiberacao/$(codigoId)).data;
       let codigoDepois = getAfter(/databases/$(database)/documents/codigosLiberacao/$(codigoId)).data;
-      let base = (resource.data.pagoAte is timestamp && resource.data.pagoAte > request.time)
+      let basePago = (resource.data.pagoAte is timestamp && resource.data.pagoAte > request.time)
                  ? resource.data.pagoAte : request.time;
+      let base = (resource.data.testeAte is timestamp && resource.data.testeAte > basePago)
+                 ? resource.data.testeAte : basePago;
+      let jaPagou = ('pagouDeVerdade' in resource.data)
+                    ? resource.data.pagouDeVerdade == true
+                    : (resource.data.pagoAte is timestamp && !('ultimoCodigo' in resource.data));
       return signedIn() && uid() == userId
              && resource.data.bloqueado == false
-             && changed().hasOnly(['pagoAte', 'plano', 'ultimoCodigo'])
+             && changed().hasOnly(['pagoAte', 'plano', 'ultimoCodigo', 'pagouDeVerdade'])
              && codigoId is string && codigoId.size() == 14
              && codigo.usadoPor == null
              && codigo.expiraEm is timestamp && codigo.expiraEm > request.time
@@ -74,8 +86,12 @@ service cloud.firestore {
              && request.resource.data.pagoAte is timestamp
              && request.resource.data.pagoAte > request.time
              && request.resource.data.pagoAte <= base + duration.value(codigo.dias, 'd') + duration.value(1, 'h')
-             && ((codigo.dias >= 365 && request.resource.data.plano == 'anual')
-                 || (codigo.dias < 365 && request.resource.data.plano == 'mensal'));
+             && request.resource.data.get('pagouDeVerdade', false) == jaPagou
+             && ((jaPagou && ((request.resource.data.plano == resource.data.plano
+                               && request.resource.data.plano in ['mensal', 'anual'])
+                              || (!(resource.data.plano in ['mensal', 'anual'])
+                                  && request.resource.data.plano == 'mensal')))
+                 || (!jaPagou && request.resource.data.plano == 'codigo'));
     }
 
     // Assinatura de cada pessoa. Ela cria o próprio cadastro inicial com
@@ -85,7 +101,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if signedIn()
                     && uid() == userId
-                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano'])
+                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'pagouDeVerdade'])
                     && request.resource.data.nome is string
                     && request.resource.data.nome.size() <= 120
                     && request.resource.data.email == request.auth.token.email
@@ -94,20 +110,22 @@ service cloud.firestore {
                     && request.resource.data.testeAte > request.time
                     && request.resource.data.testeAte <= request.time + duration.value(7, 'd') + duration.value(1, 'h')
                     && request.resource.data.pagoAte == null
+                    && request.resource.data.get('pagouDeVerdade', false) == false
                     && request.resource.data.bloqueado == false
                     && ((isAdmin() && request.resource.data.plano == 'admin')
                         || (!isAdmin() && request.resource.data.plano == 'teste'));
       allow update: if (
                       isAdmin()
-                      && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'ultimoCodigo'])
+                      && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'ultimoCodigo', 'pagouDeVerdade'])
                       && request.resource.data.nome == resource.data.nome
                       && request.resource.data.email == resource.data.email
                       && request.resource.data.criadoEm == resource.data.criadoEm
                       && request.resource.data.testeAte == resource.data.testeAte
                       && request.resource.data.get('ultimoCodigo', '') == resource.data.get('ultimoCodigo', '')
                       && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
+                      && request.resource.data.get('pagouDeVerdade', false) is bool
                       && request.resource.data.bloqueado is bool
-                      && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin']
+                      && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin', 'codigo']
                     ) || resgateCodigoValido(userId);
       allow delete: if isAdmin();
     }
@@ -232,15 +250,37 @@ service cloud.firestore {
       }
     }
 
-    // Link público de acompanhamento de parcelas. Qualquer um com o link lê;
-    // só quem criou o link altera. Links antigos, sem dono, ficam com quem
-    // atualizar primeiro.
+    // Link público de acompanhamento de parcelas. Quem tem o link lê,
+    // mas só enquanto ele não expira: o app grava expiresAt (180 dias
+    // após a última parcela, renovado ao compartilhar de novo ou mexer
+    // numa parcela) e a leitura é negada depois disso. Links antigos,
+    // sem expiresAt, continuam valendo até o dono compartilhar de novo
+    // ou mexer numa parcela, quando ganham expiração. Só quem criou o
+    // link altera; links antigos, sem dono, ficam com quem atualizar
+    // primeiro. Código de acesso não é viável aqui: a regra de leitura
+    // não recebe parâmetro, então qualquer trava seria só na tela, com
+    // os dados já baixados. A expiração é a proteção real neste desenho.
+    function shareExpiracaoValida() {
+      return !('expiresAt' in request.resource.data)
+             || request.resource.data.expiresAt == null
+             || (request.resource.data.expiresAt is timestamp
+                 && request.resource.data.expiresAt > request.time
+                 && request.resource.data.expiresAt <= request.time + duration.value(3650, 'd'));
+    }
     match /shares/{shareId} {
-      allow read: if true;
-      allow create: if acessoLiberado() && request.resource.data.ownerId == uid();
+      // get, não read: listar a coleção shares fica proibido, senão
+      // daria para enumerar os links de todo mundo com uma consulta.
+      allow list: if false;
+      allow get: if !('expiresAt' in resource.data)
+                  || resource.data.expiresAt == null
+                  || (resource.data.expiresAt is timestamp
+                      && resource.data.expiresAt > request.time);
+      allow create: if acessoLiberado() && request.resource.data.ownerId == uid()
+                    && shareExpiracaoValida();
       allow update: if acessoLiberado()
                     && resource.data.get('ownerId', uid()) == uid()
-                    && request.resource.data.ownerId == uid();
+                    && request.resource.data.ownerId == uid()
+                    && shareExpiracaoValida();
       allow delete: if acessoLiberado() && resource.data.get('ownerId', '') == uid();
     }
   }

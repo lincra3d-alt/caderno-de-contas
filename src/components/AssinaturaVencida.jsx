@@ -6,8 +6,10 @@ import {
   CHAVE_PIX,
   EMAIL_SUPORTE,
   PRECO_ANUAL,
+  PRAZO_LIBERACAO,
   PRECO_MENSAL,
   formatarData,
+  pagouDeVerdade,
 } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
 import { mensagemErroCodigo, normalizarCodigo, resgatarCodigo } from "../lib/codigos";
@@ -33,7 +35,7 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
     } finally { setResgatando(false); }
   }
   const bloqueado = status === "bloqueado";
-  const jaPagou = Boolean(assinante?.pagoAte);
+  const jaPagou = pagouDeVerdade(assinante);
 
   async function copiarChave() {
     try {
@@ -68,9 +70,12 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
               ? "Fale com o suporte para entender o motivo e regularizar o acesso. Seus dados continuam guardados."
               : "Seus dados continuam guardados. Para voltar a usar o Caderno de Contas, escolha um plano e pague via Pix."}
           </p>
-          {assinante?.testeAte && !bloqueado && (
+          {(assinante?.pagoAte || assinante?.testeAte) && !bloqueado && (
             <p style={{ color: "var(--ink-faint)", fontSize: 13, margin: "0 0 24px" }}>
-              Teste encerrado em {formatarData(assinante.testeAte)} · conta {user?.email}
+              {assinante?.pagoAte
+                ? `Acesso encerrado em ${formatarData(assinante.pagoAte)}`
+                : `Teste encerrado em ${formatarData(assinante.testeAte)}`}{" "}
+              · conta {user?.email}
             </p>
           )}
           {error && <p style={{ color: "var(--expense)", fontSize: 14 }}>{error}</p>}
@@ -101,8 +106,8 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
                 <h2 style={{ fontSize: 16, margin: "0 0 12px" }}>Como pagar</h2>
                 <ol style={{ margin: 0, paddingLeft: 20, color: "var(--ink-soft)", lineHeight: 1.7, fontSize: 14 }}>
                   <li>Faça o Pix para a chave abaixo, no valor do plano escolhido.</li>
-                  <li>Envie o comprovante para o suporte informando o e-mail da sua conta: <strong style={{ color: "var(--ink)" }}>{user?.email}</strong>.</li>
-                  <li>Depois da confirmação, seu acesso é liberado e esta tela sai automaticamente.</li>
+                  <li>Envie o comprovante para {EMAIL_SUPORTE} informando o e-mail da sua conta: <strong style={{ color: "var(--ink)" }}>{user?.email}</strong>.</li>
+                  <li>Seu acesso é liberado {PRAZO_LIBERACAO} após o envio do comprovante. Depois da confirmação, esta tela sai automaticamente.</li>
                 </ol>
                 <div style={{ marginTop: 16, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
                   <code style={{ flex: "1 1 260px", background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", fontSize: 14, overflowWrap: "anywhere" }}>{CHAVE_PIX}</code>
