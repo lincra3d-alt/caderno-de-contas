@@ -12,6 +12,17 @@ export function ehAdmin(user) {
   return Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 }
 
+// Registro de assinante da conta administradora. O e-mail é a referência
+// principal; o plano "admin" só pode ser gravado para essa conta (regras
+// do Firestore), então também serve como identificação.
+export function assinanteEhAdmin(assinante) {
+  if (!assinante) return false;
+  return Boolean(
+    (assinante.email && assinante.email.toLowerCase() === ADMIN_EMAIL) ||
+    assinante.plano === "admin"
+  );
+}
+
 export function paraData(valor) {
   if (!valor) return null;
   if (typeof valor.toDate === "function") return valor.toDate();
@@ -34,6 +45,14 @@ export function acessoLiberado(user, assinante, agora = new Date()) {
   if (ehAdmin(user)) return true;
   const status = statusAssinatura(assinante, agora);
   return status === "teste" || status === "pagante";
+}
+
+// Dias inteiros que faltam para o teste acabar, arredondando para cima:
+// faltando menos de 24h, ainda é "1 dia". Retorna null sem teste válido.
+export function diasRestantesTeste(assinante, agora = new Date()) {
+  const testeAte = paraData(assinante?.testeAte);
+  if (!testeAte || testeAte <= agora) return null;
+  return Math.max(1, Math.ceil((testeAte.getTime() - agora.getTime()) / (24 * 60 * 60 * 1000)));
 }
 
 export function formatarData(valor) {

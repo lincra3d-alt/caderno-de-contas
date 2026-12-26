@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { Plus, Trash2, LogOut, Users, Copy, Check, BookOpen, Pencil, Settings, Download, UserMinus, Eye, X, Wallet, Upload, MessageCircleQuestion, ShieldCheck } from "lucide-react";
 import HelpDialog from "./HelpDialog";
+import { PlanoAtual } from "./AssinaturaBanner";
+import { PinSettings } from "./PinGate";
 import { signOutUser } from "../firebase";
 import { ehAdmin } from "../lib/assinatura";
 
@@ -87,6 +89,9 @@ export default function CadernosBar({
   onImportar,
   mobileOpen,
   onCloseMobile,
+  assinatura,
+  temPin,
+  onPinMudou,
 }) {
   const [panel, setPanel] = useState(null);
   const [code, setCode] = useState("");
@@ -442,10 +447,13 @@ export default function CadernosBar({
 
       {panel === "opcoes" && active && (
         <Dialog
-          title="Configurações do caderno"
+          title="Configurações"
           subtitle={`${active.name} · ${isOwner ? "criado por você" : `compartilhado${ownerName ? ` por ${ownerName}` : " com você"}`} · ${entries.length} ${entries.length === 1 ? "lançamento" : "lançamentos"}`}
           onClose={() => setPanel(null)}
         >
+          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--ink-faint)", marginBottom: 10 }}>
+            Caderno atual
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 10 }}>
             <button onClick={handleRename} className="cdc-btn" style={optionBtn(false, false)}>
               <Pencil size={17} />
@@ -487,6 +495,26 @@ export default function CadernosBar({
             )}
           </div>
           {msgBox(optMsg)}
+
+          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--ink-faint)", margin: "24px 0 10px" }}>
+            Minha conta
+          </div>
+          <div style={{ display: "grid", gap: 10 }}>
+            {assinatura && (
+              <PlanoAtual
+                user={user}
+                assinante={assinatura.assinante}
+                status={assinatura.status}
+                admin={assinatura.admin}
+              />
+            )}
+            <PinSettings
+              user={user}
+              temPin={Boolean(temPin)}
+              admin={Boolean(assinatura?.admin)}
+              onMudou={onPinMudou}
+            />
+          </div>
         </Dialog>
       )}
     </>

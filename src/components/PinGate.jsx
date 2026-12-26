@@ -171,18 +171,15 @@ export default function PinGate({ user, admin, registro, modoInicial, erroLeitur
   );
 }
 
-// Convite discreto + gerenciamento do PIN opcional do usuário comum.
-export function PinBanner({ user, temPin, onMudou }) {
-  const [aberto, setAberto] = useState(false);
-  const [dispensado, setDispensado] = useState(() => {
-    try { return sessionStorage.getItem("cdc-pin-convite") === "1"; } catch { return false; }
-  });
+// Formulário de cadastrar, trocar e remover o PIN. Usado pelo convite
+// (PinBanner) e pelas configurações (PinSettings), para o comportamento
+// ser o mesmo nos dois lugares. Administrador troca, mas não remove:
+// para ele o PIN é obrigatório.
+function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
   const [pin, setPin] = useState("");
   const [confirmacao, setConfirmacao] = useState("");
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(false);
-
-  if (dispensado && !aberto) return null;
 
   async function salvar(e) {
     e.preventDefault();
@@ -192,8 +189,9 @@ export function PinBanner({ user, temPin, onMudou }) {
     setOcupado(true);
     try {
       await salvarPin(user.uid, pin);
-      setAberto(false); setPin(""); setConfirmacao("");
-      onMudou?.();
+      setPin(""); setConfirmacao("");
+      onMudou?.(temPin ? "trocado" : "cadastrado");
+      onFechar?.();
     } catch (err) {
       console.error(err);
       setErro("Não foi possível salvar o PIN.");
@@ -201,16 +199,100 @@ export function PinBanner({ user, temPin, onMudou }) {
   }
 
   async function remover() {
+    setErro(null);
     setOcupado(true);
     try {
       await removerPin(user.uid);
-      setAberto(false);
-      onMudou?.();
+      onMudou?.("removido");
+      onFechar?.();
     } catch (err) {
       console.error(err);
       setErro("Não foi possível remover o PIN.");
     } finally { setOcupado(false); }
   }
+
+  return (
+    <form onSubmit={salvar} style={{ display: "grid", gap: 10, marginTop: 14 }}>
+      <CampoPin valor={pin} onChange={setPin} placeholder="novo PIN" autoFocus />
+      <CampoPin valor={confirmacao} onChange={setConfirmacao} placeholder="confirme" />
+      <p style={{ color: "var(--ink-faint)", fontSize: 12, lineHeight: 1.55, margin: 0 }}>{AVISO}</p>
+      {erro && <p style={{ color: "var(--expense)", fontSize: 13, margin: 0 }}>{erro}</p>}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="submit" className="cdc-btn-primary" disabled={ocupado} style={{ padding: "10px 14px", fontWeight: 700 }}>
+          {temPin ? "Trocar PIN" : "Cadastrar PIN"}
+        </button>
+        {temPin && !admin && (
+          <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={remover} style={{ color: "var(--expense)" }}>Remover PIN</button>
+        )}
+        <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={onFechar}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+// PIN nas configurações: cadastrar, trocar ou remover quando quiser,
+// mesmo depois de dispensar o convite com "Agora não".
+export function PinSettings({ user, temPin, admin, onMudou }) {
+  const [aberto, setAberto] = useState(false);
+  const [aviso, setAviso] = useState(null);
+
+  function mudou(acao) {
+    setAviso(
+      acao === "removido"
+        ? "PIN removido. O caderno não pede mais PIN ao abrir."
+        : acao === "trocado"
+          ? "PIN trocado com sucesso."
+          : "PIN cadastrado. Ele será pedido ao abrir o caderno."
+    );
+    onMudou?.(acao);
+  }
+
+  return (
+    <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "14px 16px", background: "var(--surface)" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <ShieldCheck size={20} color="var(--teal)" style={{ flexShrink: 0, marginTop: 2 }} />
+        <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+          <div style={{ fontSize: 14, fontWeight: 700 }}>
+            PIN de segurança{temPin ? " ativo" : ""}
+          </div>
+          <div style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.55, marginTop: 2 }}>
+            {admin
+              ? "Como administrador, o PIN é obrigatório e é pedido ao abrir o painel. Você pode trocar quando quiser."
+              : temPin
+                ? "Seu caderno pede o PIN de 6 dígitos ao abrir. Você pode trocar ou remover quando quiser."
+                : "Um PIN de 6 dígitos protege o acesso ao seu caderno neste aparelho. Cadastre quando quiser, aqui nas configurações."}
+          </div>
+          {aviso && <div style={{ fontSize: 13, color: "var(--income)", fontWeight: 600, marginTop: 6 }}>{aviso}</div>}
+        </div>
+        {!aberto && (
+          <button type="button" className="cdc-btn-ghost" onClick={() => { setAviso(null); setAberto(true); }} style={{ flexShrink: 0 }}>
+            {temPin ? "Trocar PIN" : "Cadastrar PIN"}
+          </button>
+        )}
+      </div>
+      {aberto && (
+        <GerenciarPin
+          user={user}
+          temPin={temPin}
+          admin={admin}
+          onMudou={mudou}
+          onFechar={() => setAberto(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// Convite discreto + gerenciamento do PIN opcional do usuário comum.
+// Dispensar com "Agora não" só esconde o convite nesta sessão: o PIN
+// continua disponível nas configurações.
+export function PinBanner({ user, temPin, onMudou }) {
+  const [aberto, setAberto] = useState(false);
+  const [dispensado, setDispensado] = useState(() => {
+    try { return sessionStorage.getItem("cdc-pin-convite") === "1"; } catch { return false; }
+  });
+
+  if (dispensado && !aberto) return null;
 
   return (
     <div style={{ ...theme, position: "fixed", right: 16, bottom: 16, zIndex: 60, maxWidth: 360, width: "calc(100vw - 32px)" }}>
@@ -221,27 +303,13 @@ export function PinBanner({ user, temPin, onMudou }) {
             <strong>{temPin ? "PIN de segurança ativo" : "Deseja aumentar sua segurança? Cadastre seu PIN"}</strong>
             <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>
               {temPin
-                ? "Seu caderno pede o PIN ao abrir. Você pode trocar ou remover quando quiser."
-                : "Um PIN de 6 dígitos protege o acesso ao seu caderno neste aparelho."}
+                ? "Seu caderno pede o PIN ao abrir. Você pode trocar ou remover quando quiser, aqui ou nas configurações."
+                : "Um PIN de 6 dígitos protege o acesso ao seu caderno neste aparelho. Se deixar para depois, ele fica nas configurações."}
             </div>
           </div>
         </div>
         {aberto ? (
-          <form onSubmit={salvar} style={{ display: "grid", gap: 10, marginTop: 14 }}>
-            <CampoPin valor={pin} onChange={setPin} placeholder="novo PIN" autoFocus />
-            <CampoPin valor={confirmacao} onChange={setConfirmacao} placeholder="confirme" />
-            <p style={{ color: "var(--ink-faint)", fontSize: 12, lineHeight: 1.55, margin: 0 }}>{AVISO}</p>
-            {erro && <p style={{ color: "var(--expense)", fontSize: 13, margin: 0 }}>{erro}</p>}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="submit" className="cdc-btn-primary" disabled={ocupado} style={{ padding: "10px 14px", fontWeight: 700 }}>
-                {temPin ? "Trocar PIN" : "Cadastrar PIN"}
-              </button>
-              {temPin && (
-                <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={remover} style={{ color: "var(--expense)" }}>Remover PIN</button>
-              )}
-              <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => setAberto(false)}>Cancelar</button>
-            </div>
-          </form>
+          <GerenciarPin user={user} temPin={temPin} onMudou={onMudou} onFechar={() => setAberto(false)} />
         ) : (
           <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
             <button type="button" className="cdc-btn-primary" onClick={() => setAberto(true)} style={{ padding: "9px 14px", fontWeight: 700 }}>

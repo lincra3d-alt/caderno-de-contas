@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
 import { collection, deleteDoc, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, formatarData, paraData, statusAssinatura } from "../lib/assinatura";
+import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, formatarData, paraData, statusAssinatura } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
 import { criarCodigo, statusCodigo } from "../lib/codigos";
 
 const STATUS = {
+  admin: { label: "Administrador", cor: "#fff", fundo: "var(--ink)" },
   teste: { label: "Em teste", cor: "var(--teal)", fundo: "var(--teal-soft)" },
   pagante: { label: "Pagante", cor: "var(--income)", fundo: "var(--income-soft)" },
   vencido: { label: "Vencido", cor: "var(--expense)", fundo: "var(--expense-soft)" },
@@ -83,13 +84,26 @@ export default function AdminAssinantes() {
     const termo = busca.trim().toLowerCase();
     return [...assinantes]
       .filter((a) => !termo || `${a.nome || ""} ${a.email || ""}`.toLowerCase().includes(termo))
-      .sort((a, b) => (paraData(b.criadoEm)?.getTime() || 0) - (paraData(a.criadoEm)?.getTime() || 0));
+      .sort((a, b) => {
+        // Administradora primeiro, depois os clientes mais recentes.
+        const adminA = assinanteEhAdmin(a) ? 1 : 0;
+        const adminB = assinanteEhAdmin(b) ? 1 : 0;
+        if (adminA !== adminB) return adminB - adminA;
+        return (paraData(b.criadoEm)?.getTime() || 0) - (paraData(a.criadoEm)?.getTime() || 0);
+      });
   }, [assinantes, busca]);
+
+  // A conta administradora não é cliente: fora dos contadores e da receita.
+  const totalClientes = useMemo(
+    () => assinantes.filter((a) => !assinanteEhAdmin(a)).length,
+    [assinantes]
+  );
 
   const totais = useMemo(() => {
     const contagem = { teste: 0, pagante: 0, vencido: 0, bloqueado: 0 };
     let receitaMensalEstimada = 0;
     assinantes.forEach((a) => {
+      if (assinanteEhAdmin(a)) return;
       const status = statusAssinatura(a);
       if (contagem[status] !== undefined) contagem[status] += 1;
       if (status === "pagante") {
@@ -100,6 +114,7 @@ export default function AdminAssinantes() {
   }, [assinantes]);
 
   async function liberar(assinante, dias) {
+    if (assinanteEhAdmin(assinante)) return;
     setSalvando(assinante.id);
     setErro(null);
     try {
@@ -121,6 +136,7 @@ export default function AdminAssinantes() {
   }
 
   async function alternarBloqueio(assinante) {
+    if (assinanteEhAdmin(assinante)) return;
     setSalvando(assinante.id);
     setErro(null);
     try {
@@ -174,7 +190,7 @@ export default function AdminAssinantes() {
           <div style={{ display: "flex", gap: 14, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", marginBottom: 16 }}>
             <div>
               <h2 style={{ fontSize: 18, margin: 0 }}>Assinantes</h2>
-              <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{assinantes.length} cadastrado(s) no total</div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{totalClientes} cliente(s) cadastrado(s)</div>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 280px", maxWidth: 420 }}>
               <Search size={17} color="var(--ink-faint)" />
@@ -203,7 +219,8 @@ export default function AdminAssinantes() {
                 </thead>
                 <tbody>
                   {ordenados.map((a) => {
-                    const status = statusAssinatura(a);
+                    const admin = assinanteEhAdmin(a);
+                    const status = admin ? "admin" : statusAssinatura(a);
                     const visual = STATUS[status] || STATUS.vencido;
                     const ocupado = salvando === a.id;
                     return (
@@ -213,13 +230,16 @@ export default function AdminAssinantes() {
                           <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>{a.email || "Sem e-mail"}</div>
                         </td>
                         <td style={{ padding: "13px 8px" }}>{formatarData(a.criadoEm)}</td>
-                        <td style={{ padding: "13px 8px" }}>{formatarData(a.testeAte)}</td>
-                        <td style={{ padding: "13px 8px", fontWeight: 700 }}>{formatarData(a.pagoAte)}</td>
-                        <td style={{ padding: "13px 8px", textTransform: "capitalize" }}>{a.plano || "teste"}</td>
+                        <td style={{ padding: "13px 8px" }}>{admin ? "—" : formatarData(a.testeAte)}</td>
+                        <td style={{ padding: "13px 8px", fontWeight: 700 }}>{admin ? "—" : formatarData(a.pagoAte)}</td>
+                        <td style={{ padding: "13px 8px", textTransform: admin ? "none" : "capitalize" }}>{admin ? "Administrador" : a.plano || "teste"}</td>
                         <td style={{ padding: "13px 8px" }}>
                           <span style={{ display: "inline-flex", borderRadius: 999, padding: "4px 9px", fontWeight: 700, color: visual.cor, background: visual.fundo }}>{visual.label}</span>
                         </td>
                         <td style={{ padding: "13px 8px" }}>
+                          {admin ? (
+                            <div style={{ textAlign: "right", color: "var(--ink-soft)", fontSize: 12 }}>Acesso total</div>
+                          ) : (
                           <div style={{ display: "flex", gap: 7, justifyContent: "flex-end", flexWrap: "wrap" }}>
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberar(a, 30)}>
                               <CalendarPlus size={15} /> +30 dias
@@ -231,6 +251,7 @@ export default function AdminAssinantes() {
                               {a.bloqueado ? <Unlock size={15} /> : <Ban size={15} />} {a.bloqueado ? "Desbloquear" : "Bloquear"}
                             </button>
                           </div>
+                          )}
                         </td>
                       </tr>
                     );

@@ -32,6 +32,7 @@ import AssinaturaVencida from "./components/AssinaturaVencida";
 import { useAssinatura } from "./hooks/useAssinatura";
 import { usePin } from "./hooks/usePin";
 import PinGate, { PinBanner } from "./components/PinGate";
+import AssinaturaBanner from "./components/AssinaturaBanner";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
 import { theme, cardShadow, globalStyle, formatBRL, formatDateShort, monthKey, monthLabel, monthLabelLong, addMonths } from "./lib/theme";
@@ -175,7 +176,7 @@ function CategoryBreakdown({ entries }) {
   );
 }
 
-function Ledger({ user, householdId, households, sharedHouseholds, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, criarConvite, cancelarConvite, deleteHousehold, leaveHousehold, removeMember, categories, addCategory, regras = {}, saveRule }) {
+function Ledger({ user, householdId, households, sharedHouseholds, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, criarConvite, cancelarConvite, deleteHousehold, leaveHousehold, removeMember, categories, addCategory, regras = {}, saveRule, assinatura, temPin, onPinMudou }) {
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1483,6 +1484,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         onImportar={() => setImportAberto(true)}
         mobileOpen={menuAberto}
         onCloseMobile={() => setMenuAberto(false)}
+        assinatura={assinatura}
+        temPin={temPin}
+        onPinMudou={onPinMudou}
       />
 
       <div className="cdc-main">
@@ -1498,6 +1502,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             <div style={{ fontSize: 11, color: "rgba(241,250,238,0.6)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{activeHousehold?.name}</div>
           </div>
         </div>
+
+        {assinatura && (
+          <AssinaturaBanner
+            user={user}
+            assinante={assinatura.assinante}
+            status={assinatura.status}
+            admin={assinatura.admin}
+          />
+        )}
 
         {!consultando && (
           <header className="cdc-topbar">
@@ -2624,6 +2637,9 @@ function AuthenticatedApp() {
       addCategory={addCategory}
       regras={regras}
       saveRule={saveRule}
+      assinatura={assinatura}
+      temPin={pin.temPin}
+      onPinMudou={pin.recarregar}
     />
     {!assinatura.admin && (
       <PinBanner user={user} temPin={pin.temPin} onMudou={pin.recarregar} />
