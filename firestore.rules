@@ -92,7 +92,7 @@ service cloud.firestore {
                     && request.resource.data.criadoEm == request.time
                     && request.resource.data.testeAte is timestamp
                     && request.resource.data.testeAte > request.time
-                    && request.resource.data.testeAte <= request.time + duration.value(7, 'd')
+                    && request.resource.data.testeAte <= request.time + duration.value(7, 'd') + duration.value(1, 'h')
                     && request.resource.data.pagoAte == null
                     && request.resource.data.bloqueado == false
                     && ((isAdmin() && request.resource.data.plano == 'admin')
@@ -128,7 +128,7 @@ service cloud.firestore {
                     && request.resource.data.criadoEm == request.time
                     && request.resource.data.expiraEm is timestamp
                     && request.resource.data.expiraEm > request.time
-                    && request.resource.data.expiraEm <= request.time + duration.value(90, 'd')
+                    && request.resource.data.expiraEm <= request.time + duration.value(90, 'd') + duration.value(1, 'h')
                     && request.resource.data.usadoPor == null
                     && request.resource.data.usadoEm == null;
       allow update: if signedIn()
