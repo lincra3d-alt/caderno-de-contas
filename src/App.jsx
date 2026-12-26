@@ -2526,7 +2526,7 @@ function AuthenticatedApp() {
   const assinatura = useAssinatura(user || null);
   const pin = usePin(user || null, assinatura.admin);
   const rotaAdmin = typeof window !== "undefined" && /^\/admin\/?$/.test(window.location.pathname);
-  const podeCarregarCaderno = Boolean(user && assinatura.liberado && !rotaAdmin && !pin.loading && !pin.precisaCadastrar && !pin.precisaDesbloquear);
+  const podeCarregarCaderno = Boolean(user && assinatura.liberado && !rotaAdmin && !pin.loading && !pin.bloqueadoPorErro && !pin.precisaCadastrar && !pin.precisaDesbloquear);
   const {
     householdId,
     households,
@@ -2561,19 +2561,28 @@ function AuthenticatedApp() {
     return <LandingPage />;
   }
 
+  // Enquanto a leitura do PIN não termina, mostra carregando: nunca
+  // cadastro nem desbloqueio antes de saber se já existe PIN.
   if (assinatura.loading || pin.loading) {
-    return <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)" }} />;
+    return (
+      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink-soft)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", fontSize: 15 }}>
+        Carregando...
+      </div>
+    );
   }
 
   // PIN: obrigatório para o administrador, opcional para os demais.
   // Se a pessoa cadastrou, pede antes de abrir o caderno ou o painel.
-  if (pin.precisaCadastrar || pin.precisaDesbloquear) {
+  // Erro de leitura bloqueia aqui, com mensagem e nova tentativa.
+  if (pin.bloqueadoPorErro || pin.precisaCadastrar || pin.precisaDesbloquear) {
     return (
       <PinGate
         user={user}
         admin={assinatura.admin}
         registro={pin.registro}
         modoInicial={pin.precisaCadastrar ? "cadastrar" : "desbloquear"}
+        erroLeitura={pin.erroLeitura}
+        onTentarDeNovo={pin.recarregar}
         onPronto={() => { pin.marcarDesbloqueado(); pin.recarregar(); }}
       />
     );

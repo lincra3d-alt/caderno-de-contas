@@ -31,16 +31,24 @@ function CampoPin({ valor, onChange, placeholder, autoFocus }) {
 }
 
 // Tela cheia: cadastro obrigatório do admin, desbloqueio e recuperação.
-export default function PinGate({ user, admin, registro, modoInicial, onPronto }) {
-  const [modo, setModo] = useState(modoInicial); // cadastrar | desbloquear
+// O modo é derivado do registro atual, nunca congelado na abertura: se a
+// leitura do PIN terminar depois da tela abrir e já existir PIN, a tela
+// vira desbloqueio. Cadastro sem saber o PIN antigo só após a recuperação
+// com reautenticação Google.
+export default function PinGate({ user, admin, registro, modoInicial, erroLeitura, onTentarDeNovo, onPronto }) {
+  const [recuperando, setRecuperando] = useState(false);
   const [pin, setPin] = useState("");
   const [confirmacao, setConfirmacao] = useState("");
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(false);
 
+  const temPin = Boolean(registro?.hash);
+  const cadastrando = recuperando || (!temPin && modoInicial === "cadastrar");
+
   async function cadastrar(e) {
     e.preventDefault();
     setErro(null);
+    if (temPin && !recuperando) return setErro("Você já tem um PIN. Digite o PIN atual para desbloquear.");
     if (!pinValido(pin)) return setErro("O PIN precisa ter exatamente 6 dígitos.");
     if (pin !== confirmacao) return setErro("A confirmação não bate com o PIN.");
     setOcupado(true);
@@ -66,6 +74,9 @@ export default function PinGate({ user, admin, registro, modoInicial, onPronto }
         setErro("PIN incorreto. Tente de novo.");
         setPin("");
       }
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível conferir seu PIN agora. Tente de novo.");
     } finally { setOcupado(false); }
   }
 
@@ -75,14 +86,50 @@ export default function PinGate({ user, admin, registro, modoInicial, onPronto }
     try {
       await reautenticarGoogle();
       setPin(""); setConfirmacao("");
-      setModo("cadastrar");
+      setRecuperando(true);
     } catch (err) {
       console.error(err);
       setErro("Não foi possível confirmar sua conta Google. Tente de novo.");
     } finally { setOcupado(false); }
   }
 
-  const cadastrando = modo === "cadastrar";
+  async function tentarDeNovo() {
+    setOcupado(true);
+    try { await onTentarDeNovo?.(); } finally { setOcupado(false); }
+  }
+
+  // Erro ao ler o PIN (ex.: regras do Firestore ainda não publicadas):
+  // bloqueia com mensagem clara e nova tentativa. Não pede PIN, não diz
+  // "PIN incorreto" e não libera acesso.
+  if (erroLeitura) {
+    return (
+      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", padding: "32px 18px" }}>
+        <style>{globalStyle}</style>
+        <main style={{ maxWidth: 460, margin: "6vh auto 0" }}>
+          <section className="cdc-card" style={{ padding: "34px 30px", borderRadius: 20 }}>
+            <span style={{ width: 52, height: 52, borderRadius: 15, background: "var(--teal-soft)", color: "var(--teal)", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
+              <ShieldCheck size={25} />
+            </span>
+            <h1 style={{ fontSize: 26, letterSpacing: "-0.02em", margin: "0 0 10px" }}>
+              Não foi possível conferir seu PIN
+            </h1>
+            <p style={{ color: "var(--ink-soft)", fontSize: 15, lineHeight: 1.65, margin: "0 0 20px" }}>
+              {erroLeitura}
+            </p>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button type="button" className="cdc-btn-primary" disabled={ocupado} onClick={tentarDeNovo} style={{ padding: "13px 16px", fontSize: 15, fontWeight: 700 }}>
+                <KeyRound size={16} /> {ocupado ? "Tentando..." : "Tentar de novo"}
+              </button>
+              <button type="button" className="cdc-btn-ghost" onClick={signOutUser} style={{ marginLeft: "auto" }}>
+                <LogOut size={16} /> Sair
+              </button>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", padding: "32px 18px" }}>
       <style>{globalStyle}</style>
