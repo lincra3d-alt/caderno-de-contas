@@ -1,6 +1,6 @@
 // Configuração comercial e regras de acesso do Caderno de Contas.
 // Troque os placeholders abaixo antes de publicar a cobrança.
-export const ADMIN_EMAIL = "lincra3d@gmail.com";
+export const ADMIN_EMAIL = "moneyday3d@gmail.com";
 export const DIAS_TESTE = 7;
 export const PRECO_MENSAL = 9.9;
 export const PRECO_ANUAL = 99.9;

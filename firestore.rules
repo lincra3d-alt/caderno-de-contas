@@ -15,7 +15,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return signedIn()
-             && request.auth.token.email == 'lincra3d@gmail.com'
+             && request.auth.token.email == 'moneyday3d@gmail.com'
              && request.auth.token.email_verified == true;
     }
 
