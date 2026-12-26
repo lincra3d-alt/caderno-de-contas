@@ -3,9 +3,11 @@ import { CalendarClock, Check, Copy, Crown, Sparkles, X } from "lucide-react";
 import {
   BENEFICIARIO_PIX,
   CHAVE_PIX,
+  DIAS_AVISO_RENOVACAO,
   EMAIL_SUPORTE,
   PRECO_ANUAL,
   PRECO_MENSAL,
+  diasRestantesPlano,
   diasRestantesTeste,
   formatarData,
 } from "../lib/assinatura";
@@ -14,7 +16,7 @@ import { formatBRL } from "../lib/theme";
 // Planos e como pagar, no mesmo desenho da tela de acesso vencido.
 // O anual só é pagável depois do primeiro mês pago; antes disso ele
 // aparece como recompensa bloqueada, igual na landing e no vencido.
-function PlanosDialog({ user, assinante, onClose }) {
+function PlanosDialog({ user, assinante, onClose, renovacao = false }) {
   const [copiado, setCopiado] = useState(false);
   const jaPagou = Boolean(assinante?.pagoAte);
 
@@ -41,7 +43,9 @@ function PlanosDialog({ user, assinante, onClose }) {
           <div>
             <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em" }}>Planos</div>
             <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 2 }}>
-              Continue usando o Caderno de Contas depois do teste grátis
+              {renovacao
+                ? "Renove para continuar usando o Caderno de Contas sem interrupção"
+                : "Continue usando o Caderno de Contas depois do teste grátis"}
             </div>
           </div>
           <button onClick={onClose} className="cdc-icon-btn" aria-label="Fechar" style={{ border: "none" }}>
@@ -110,21 +114,41 @@ function PlanosDialog({ user, assinante, onClose }) {
   );
 }
 
-// Aviso no topo do caderno enquanto a pessoa está no teste grátis.
-// Discreto no começo e mais visível nos últimos 2 dias. Some quando a
-// pessoa paga e nunca aparece para o administrador.
+// Aviso no topo do caderno em dois momentos: enquanto a pessoa está no
+// teste grátis e, para quem já paga, quando faltam até 7 dias para o
+// plano vencer (renovação). Discreto no começo e mais visível nos
+// últimos 2 dias. Some quando a pessoa paga/renova e nunca aparece
+// para o administrador. Se já venceu, quem vale é a tela de acesso
+// vencido, sem aviso duplicado aqui.
 export default function AssinaturaBanner({ user, assinante, status, admin }) {
   const [planosAbertos, setPlanosAbertos] = useState(false);
 
-  if (admin || status !== "teste") return null;
-  const dias = diasRestantesTeste(assinante);
+  if (admin) return null;
+
+  const renovacao = status === "pagante";
+  if (status !== "teste" && !renovacao) return null;
+
+  const dias = renovacao ? diasRestantesPlano(assinante) : diasRestantesTeste(assinante);
   if (!dias) return null;
+  // Quem paga só é avisado na última semana; antes disso, silêncio.
+  if (renovacao && dias > DIAS_AVISO_RENOVACAO) return null;
 
   const urgente = dias <= 2;
-  const texto =
-    dias === 1
+  const nomePlano = assinante?.plano === "anual" ? "anual" : "mensal";
+  const texto = renovacao
+    ? dias === 1
+      ? `Seu plano ${nomePlano} vence em 1 dia`
+      : `Seu plano ${nomePlano} vence em ${dias} dias`
+    : dias === 1
       ? "Você está no teste grátis, falta 1 dia"
       : `Você está no teste grátis, faltam ${dias} dias`;
+  const detalhe = renovacao
+    ? urgente
+      ? `Seu acesso termina em ${formatarData(assinante.pagoAte)}. Renove para não perder o acesso.`
+      : `Vence em ${formatarData(assinante.pagoAte)}. Renove antes para continuar sem interrupção.`
+    : urgente
+      ? `Seu teste termina em ${formatarData(assinante.testeAte)}. Escolha um plano para não perder o acesso.`
+      : `Termina em ${formatarData(assinante.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`;
 
   return (
     <div style={{ maxWidth: 1120, margin: "0 auto", width: "100%", padding: "16px clamp(16px, 4vw, 32px) 0", boxSizing: "border-box" }}>
@@ -145,16 +169,14 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
       >
         {urgente ? (
           <CalendarClock size={20} color="var(--expense)" style={{ flexShrink: 0 }} />
+        ) : renovacao ? (
+          <CalendarClock size={18} color="var(--teal)" style={{ flexShrink: 0 }} />
         ) : (
           <Sparkles size={18} color="var(--teal)" style={{ flexShrink: 0 }} />
         )}
         <div style={{ flex: "1 1 240px", lineHeight: 1.5 }}>
           <strong>{texto}.</strong>{" "}
-          <span style={{ color: "var(--ink-soft)" }}>
-            {urgente
-              ? `Seu teste termina em ${formatarData(assinante.testeAte)}. Escolha um plano para não perder o acesso.`
-              : `Termina em ${formatarData(assinante.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`}
-          </span>
+          <span style={{ color: "var(--ink-soft)" }}>{detalhe}</span>
         </div>
         <button
           type="button"
@@ -162,11 +184,16 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
           onClick={() => setPlanosAbertos(true)}
           style={{ padding: "9px 16px", fontWeight: 700, flexShrink: 0 }}
         >
-          Ver planos
+          {renovacao ? "Renovar" : "Ver planos"}
         </button>
       </div>
       {planosAbertos && (
-        <PlanosDialog user={user} assinante={assinante} onClose={() => setPlanosAbertos(false)} />
+        <PlanosDialog
+          user={user}
+          assinante={assinante}
+          renovacao={renovacao}
+          onClose={() => setPlanosAbertos(false)}
+        />
       )}
     </div>
   );
@@ -219,7 +246,12 @@ export function PlanoAtual({ user, assinante, status, admin }) {
         )}
       </div>
       {planosAbertos && (
-        <PlanosDialog user={user} assinante={assinante} onClose={() => setPlanosAbertos(false)} />
+        <PlanosDialog
+          user={user}
+          assinante={assinante}
+          renovacao={status === "pagante"}
+          onClose={() => setPlanosAbertos(false)}
+        />
       )}
     </div>
   );

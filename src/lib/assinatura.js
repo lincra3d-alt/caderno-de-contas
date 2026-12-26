@@ -2,6 +2,9 @@
 // Troque os placeholders abaixo antes de publicar a cobrança.
 export const ADMIN_EMAIL = "moneyday3d@gmail.com";
 export const DIAS_TESTE = 7;
+// Aviso de renovação para quem já paga: aparece quando faltam até
+// 7 dias para o plano vencer (pagoAte).
+export const DIAS_AVISO_RENOVACAO = 7;
 export const PRECO_MENSAL = 9.9;
 export const PRECO_ANUAL = 99.9;
 export const CHAVE_PIX = "e4a97966-24b0-4644-bff7-ee90f075de24";
@@ -47,12 +50,23 @@ export function acessoLiberado(user, assinante, agora = new Date()) {
   return status === "teste" || status === "pagante";
 }
 
-// Dias inteiros que faltam para o teste acabar, arredondando para cima:
-// faltando menos de 24h, ainda é "1 dia". Retorna null sem teste válido.
+// Dias inteiros que faltam até uma data, arredondando para cima:
+// faltando menos de 24h, ainda é "1 dia". Retorna null se a data já
+// passou ou não é válida.
+function diasRestantesAte(valor, agora) {
+  const data = paraData(valor);
+  if (!data || data <= agora) return null;
+  return Math.max(1, Math.ceil((data.getTime() - agora.getTime()) / (24 * 60 * 60 * 1000)));
+}
+
 export function diasRestantesTeste(assinante, agora = new Date()) {
-  const testeAte = paraData(assinante?.testeAte);
-  if (!testeAte || testeAte <= agora) return null;
-  return Math.max(1, Math.ceil((testeAte.getTime() - agora.getTime()) / (24 * 60 * 60 * 1000)));
+  return diasRestantesAte(assinante?.testeAte, agora);
+}
+
+// Dias que faltam para o plano pago vencer. Null se nunca pagou ou se
+// já venceu (aí quem vale é a tela de acesso vencido, sem aviso duplicado).
+export function diasRestantesPlano(assinante, agora = new Date()) {
+  return diasRestantesAte(assinante?.pagoAte, agora);
 }
 
 export function formatarData(valor) {
