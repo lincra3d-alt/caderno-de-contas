@@ -260,12 +260,16 @@ service cloud.firestore {
     // primeiro. Código de acesso não é viável aqui: a regra de leitura
     // não recebe parâmetro, então qualquer trava seria só na tela, com
     // os dados já baixados. A expiração é a proteção real neste desenho.
+    // Teto de 15 anos (5475 dias): o app aceita até 120 parcelas
+    // mensais (10 anos) e o link expira 180 dias após a última, então
+    // um teto de 10 anos recusava o compartilhamento acima de ~114
+    // parcelas. 15 anos cobre 120 parcelas + 180 dias com folga.
     function shareExpiracaoValida() {
       return !('expiresAt' in request.resource.data)
              || request.resource.data.expiresAt == null
              || (request.resource.data.expiresAt is timestamp
                  && request.resource.data.expiresAt > request.time
-                 && request.resource.data.expiresAt <= request.time + duration.value(3650, 'd'));
+                 && request.resource.data.expiresAt <= request.time + duration.value(5475, 'd'));
     }
     match /shares/{shareId} {
       // get, não read: listar a coleção shares fica proibido, senão

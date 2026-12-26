@@ -11,7 +11,12 @@
 // maior). Link de compra longa vive enquanto a compra vive; depois de
 // quitada e passado meio ano, morre sozinho. Compartilhar de novo
 // renova o prazo.
+//
+// O teto nas regras do Firestore é de 15 anos (5475 dias) a partir de
+// agora: cobre o máximo do app, 120 parcelas mensais (10 anos), mais
+// os 180 dias, com folga. Não baixar esse teto sem conferir aqui.
 export const DIAS_EXPIRACAO_SHARE = 180;
+export const DIAS_TETO_EXPIRACAO_SHARE = 5475;
 
 function paraData(valor) {
   if (!valor) return null;

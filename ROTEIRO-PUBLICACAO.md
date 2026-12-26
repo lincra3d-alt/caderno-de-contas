@@ -81,9 +81,25 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       aviso "Você está no teste grátis, faltam X dias" aparece.
 - [ ] PIN opcional: convite aparece; clicar "Agora não" e depois
       cadastrar pelas Configurações > Minha conta funciona.
-- [ ] Deixar o teste dessa conta vencido pelo painel e confirmar que
-      ela cai na tela de acesso vencido, com planos, chave Pix,
-      beneficiário, suporte e o prazo de liberação após o comprovante.
+- [ ] Deixar o teste dessa conta vencido e confirmar que ela cai na
+      tela de acesso vencido, com planos, chave Pix, beneficiário,
+      suporte e o prazo de liberação após o comprovante.
+      **Não existe botão para isso no painel** e as regras não deixam
+      mudar o `testeAte` pelo app (nem o administrador). O caminho é
+      ajustar direto no console do Firebase, ou esperar os 7 dias do
+      teste acabarem:
+      1. Abrir o console do Firebase do projeto e entrar em
+         **Firestore Database > Dados**.
+      2. Abrir a coleção **`assinantes`** e localizar o documento da
+         conta de teste **pelo campo `email`** (ex.: a gameview).
+         Conferir nome e e-mail antes de mexer: não alterar o
+         documento de nenhuma outra conta, muito menos o da
+         administradora ou o da conta pessoal.
+      3. Editar o campo **`testeAte`** desse documento para uma data
+         passada (ex.: ontem), mantendo o tipo timestamp, e salvar.
+         Não mexer nos outros campos.
+      4. Recarregar o app logado com a conta de teste: ela tem que
+         cair na tela de acesso vencido.
 - [ ] Pix manual: pagar de verdade o mensal (ou simular o fluxo
       inteiro), enviar o comprovante para o suporte informando o
       e-mail da conta e liberar +30 dias pelo painel. A tela de
@@ -91,11 +107,19 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       aparecer na última semana.
 - [ ] Código de liberação: gerar um código no painel, deixar a conta
       de teste vencida de novo e resgatar o código na tela de vencido.
-      Conferir que o mesmo código não resgata duas vezes.
+      Conferir que o mesmo código não resgata duas vezes. Para vencer
+      de novo depois da liberação do item anterior, o painel também
+      não tem botão: ajustar o campo **`pagoAte`** do documento da
+      conta de teste para uma data passada no console do Firebase
+      (Firestore Database > Dados > `assinantes`, conferindo o campo
+      `email` antes de mexer, só na conta de teste), ou esperar o
+      período liberado acabar.
 - [ ] Link público de parcelas: compartilhar uma compra parcelada,
       abrir o link sem login e confirmar que mostra parcelas/itens.
       Link antigo (sem expiração) continua abrindo; link novo expira
-      180 dias após a última parcela.
+      180 dias após a última parcela. Conferir também uma compra
+      longa, de 120 parcelas: o compartilhamento tem que funcionar
+      (teto de validade do link nas regras é de 15 anos).
 - [ ] Nota fiscal dividida item a item continua funcionando no site
       publicado (correção dos itens incluída neste pacote).
 
