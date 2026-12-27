@@ -1,9 +1,9 @@
 import React from "react";
-import { Lock, LogOut, Wallet } from "lucide-react";
+import { LifeBuoy, Lock, LogOut, Wallet } from "lucide-react";
 import { signOutUser } from "../firebase";
 import { EMAIL_SUPORTE, formatarData } from "../lib/assinatura";
 import { globalStyle, theme } from "../lib/theme";
-import PlanosPagamento, { SuporteAssinatura } from "./PlanosPagamento";
+import PlanosPagamento from "./PlanosPagamento";
 import { VersaoRodape } from "./SobreApp";
 
 export default function AssinaturaVencida({ user, assinante, status, error }) {
@@ -29,7 +29,7 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
           </h1>
           <p style={{ color: "var(--ink-soft)", fontSize: 16, lineHeight: 1.65, margin: "0 0 8px" }}>
             {bloqueado
-              ? "Fale com o suporte para entender o motivo e regularizar o acesso. Seus dados continuam guardados."
+              ? "Conta bloqueada só o suporte regulariza. Código de liberação é para acesso vencido e não desbloqueia esta conta. Seus dados continuam guardados."
               : "Seus dados continuam guardados. Para voltar a usar o Caderno de Contas, escolha um plano e pague via Pix, ou resgate um código de liberação."}
           </p>
           {(assinante?.pagoAte || assinante?.testeAte) && !bloqueado && (
@@ -47,7 +47,18 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
               <PlanosPagamento user={user} assinante={assinante} mostrarCodigo />
             </div>
           )}
-          {bloqueado && <SuporteAssinatura />}
+          {bloqueado && (
+            <p style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", color: "var(--ink-soft)", fontSize: 13, lineHeight: 1.6, margin: "14px 0 0" }}>
+              <LifeBuoy size={16} color="var(--teal)" style={{ flexShrink: 0 }} />
+              <span>
+                Fale com o suporte em{" "}
+                <a href={`mailto:${EMAIL_SUPORTE}`} style={{ color: "var(--teal)", fontWeight: 700 }}>
+                  {EMAIL_SUPORTE}
+                </a>{" "}
+                para entender o motivo do bloqueio e regularizar o acesso.
+              </span>
+            </p>
+          )}
 
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 24, alignItems: "center" }}>
             <a

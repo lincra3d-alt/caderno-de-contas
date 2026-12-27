@@ -87,22 +87,83 @@ export function origemLiberacao(assinante) {
   return null;
 }
 
-// Dados que a cortesia do painel grava no assinante. Soma os dias a
-// partir da base (teste ou acesso vigente não se perdem). O acesso
-// atual vira cortesia para todo mundo, inclusive quem já pagou um
-// dia: acessoPago false e plano "cortesia", fora dos pagantes e da
-// receita. pagouDeVerdade é preservado, então quem já pagou mantém o
-// anual desbloqueado e quem nunca pagou continua sem desbloquear.
-// Não inventa ultimoCodigo.
-export function dadosCortesia(assinante, dias, agora = new Date()) {
+// Cortesia personalizada do painel: o administrador libera quanto
+// quiser, em minutos, horas, dias ou meses. Mês vale 30 dias, a
+// mesma conta do plano mensal (30 dias) e do anual (365 dias), para
+// não haver duas contas de mês no app. Teto de 10 anos em qualquer
+// unidade, o mesmo teto de dias do código de liberação (3650 dias):
+// acima disso é erro de digitação, não cortesia.
+export const UNIDADES_CORTESIA = [
+  { id: "minutos", label: "minutos", singular: "minuto", minutos: 1 },
+  { id: "horas", label: "horas", singular: "hora", minutos: 60 },
+  { id: "dias", label: "dias", singular: "dia", minutos: 24 * 60 },
+  { id: "meses", label: "meses", singular: "mês", minutos: 30 * 24 * 60 },
+];
+export const TETO_CORTESIA_MINUTOS = 3650 * 24 * 60;
+
+export function unidadeCortesia(unidade) {
+  return UNIDADES_CORTESIA.find((u) => u.id === unidade) || null;
+}
+
+// Valida quantidade + unidade da cortesia personalizada. Devolve
+// { ok, minutos, erro }: minutos é a duração total quando ok.
+export function validarCortesiaPersonalizada(quantidade, unidade) {
+  const def = unidadeCortesia(unidade);
+  if (!def) return { ok: false, minutos: 0, erro: "Escolha a unidade da cortesia: minutos, horas, dias ou meses." };
+  const numero = typeof quantidade === "string" ? Number(quantidade.replace(",", ".")) : Number(quantidade);
+  if (!Number.isFinite(numero) || numero <= 0) {
+    return { ok: false, minutos: 0, erro: "Informe uma quantidade maior que zero para a cortesia." };
+  }
+  if (!Number.isInteger(numero)) {
+    return { ok: false, minutos: 0, erro: "Use uma quantidade inteira, sem casas decimais." };
+  }
+  const minutos = numero * def.minutos;
+  if (minutos > TETO_CORTESIA_MINUTOS) {
+    return { ok: false, minutos: 0, erro: "A cortesia pode liberar no máximo 10 anos de uma vez. Confira a quantidade e a unidade." };
+  }
+  return { ok: true, minutos, erro: null };
+}
+
+export function textoDuracaoCortesia(quantidade, unidade) {
+  const def = unidadeCortesia(unidade);
+  if (!def) return `${quantidade} ${unidade}`;
+  return `${quantidade} ${Number(quantidade) === 1 ? def.singular : def.label}`;
+}
+
+// Dados que a cortesia do painel grava no assinante, por duração em
+// minutos. Soma a partir da base (teste ou acesso vigente não se
+// perdem). O acesso atual vira cortesia para todo mundo, inclusive
+// quem já pagou um dia: acessoPago false e plano "cortesia", fora
+// dos pagantes e da receita. pagouDeVerdade é preservado, então quem
+// já pagou mantém o anual desbloqueado e quem nunca pagou continua
+// sem desbloquear. Não inventa ultimoCodigo. Os campos gravados são
+// os mesmos de antes, então as regras não mudam com a duração.
+export function dadosCortesiaDuracao(assinante, minutos, agora = new Date()) {
   const base = baseLiberacao(assinante, agora);
   return {
-    pagoAte: new Date(base.getTime() + dias * 24 * 60 * 60 * 1000),
+    pagoAte: new Date(base.getTime() + minutos * 60 * 1000),
     plano: "cortesia",
     pagouDeVerdade: pagouDeVerdade(assinante),
     acessoPago: false,
     bloqueado: false,
   };
+}
+
+// Atalho em dias, mantido para quem já chama assim.
+export function dadosCortesia(assinante, dias, agora = new Date()) {
+  return dadosCortesiaDuracao(assinante, dias * 24 * 60, agora);
+}
+
+// Texto da confirmação da cortesia personalizada, com a data e a
+// hora finais calculadas a partir da base. O aviso é honesto nos
+// dois casos: cortesia não é pagamento, não entra na receita, não
+// conta como pagante e não desbloqueia o anual de quem nunca pagou.
+export function textoConfirmacaoCortesia(assinante, quantidade, unidade, agora = new Date()) {
+  const validacao = validarCortesiaPersonalizada(quantidade, unidade);
+  const nome = assinante?.nome || assinante?.email || "esta conta";
+  if (!validacao.ok) return validacao.erro;
+  const dados = dadosCortesiaDuracao(assinante, validacao.minutos, agora);
+  return `Liberar cortesia de ${textoDuracaoCortesia(quantidade, unidade)} para ${nome}? O acesso fica liberado até ${formatarDataHora(dados.pagoAte)}. Não é pagamento: o período de cortesia não entra na receita e não conta como pagante, mesmo se a pessoa já pagou um dia. Quem já pagou mantém o anual desbloqueado; quem nunca pagou continua sem desbloquear.`;
 }
 
 // Dados que a liberação de pagamento confirmado do painel grava.
@@ -191,4 +252,22 @@ export function formatarData(valor) {
   const data = paraData(valor);
   if (!data) return "—";
   return data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+export function formatarDataHora(valor) {
+  const data = paraData(valor);
+  if (!data) return "—";
+  const hora = data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return `${formatarData(data)} às ${hora}`;
+}
+
+// Término do acesso legível: faltando menos de um dia (cortesia de
+// minutos ou horas, por exemplo), mostra data e hora; faltando um
+// dia ou mais, só a data, como antes.
+export function formatarTerminoAcesso(valor, agora = new Date()) {
+  const data = paraData(valor);
+  if (!data) return "—";
+  const restanteMs = data.getTime() - agora.getTime();
+  if (restanteMs > 0 && restanteMs < 24 * 60 * 60 * 1000) return formatarDataHora(data);
+  return formatarData(data);
 }

@@ -8,7 +8,10 @@ import {
   diasRestantesPlano,
   diasRestantesTeste,
   formatarData,
+  formatarDataHora,
+  formatarTerminoAcesso,
   origemLiberacao,
+  paraData,
   pagouDeVerdade,
 } from "../lib/assinatura";
 import { formatBRL } from "../lib/theme";
@@ -73,24 +76,30 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
   if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return null;
 
   const urgente = dias <= 2;
+  // Cortesia ou código de minutos/horas: faltando menos de um dia, o
+  // aviso mostra a hora do término, não só a data.
+  const fimAcesso = paraData(assinante?.pagoAte);
+  const menosDeUmDia = Boolean(fimAcesso && fimAcesso.getTime() - Date.now() > 0 && fimAcesso.getTime() - Date.now() < 24 * 60 * 60 * 1000);
   const nomePlano = assinante?.plano === "anual" ? "anual" : "mensal";
   const texto = renovacao
     ? dias === 1
       ? `Seu plano ${nomePlano} vence em 1 dia`
       : `Seu plano ${nomePlano} vence em ${dias} dias`
     : liberadoSemPagamento
-      ? `Seu acesso está liberado até ${formatarData(assinante.pagoAte)}`
+      ? `Seu acesso está liberado até ${formatarTerminoAcesso(assinante.pagoAte)}`
       : dias === 1
         ? "Você está no teste grátis, falta 1 dia"
         : `Você está no teste grátis, faltam ${dias} dias`;
   const detalhe = renovacao
     ? urgente
-      ? `Seu acesso termina em ${formatarData(assinante.pagoAte)}. Renove para não perder o acesso.`
+      ? `Seu acesso termina em ${formatarTerminoAcesso(assinante.pagoAte)}. Renove para não perder o acesso.`
       : `Vence em ${formatarData(assinante.pagoAte)}. Renove antes para continuar sem interrupção.`
     : liberadoSemPagamento
-      ? urgente
-        ? `Falta${dias === 1 ? "" : "m"} ${dias} dia${dias === 1 ? "" : "s"}. Escolha um plano para continuar depois dessa data.`
-        : `Faltam ${dias} dias. Depois dessa data, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`
+      ? menosDeUmDia
+        ? `Termina em ${formatarDataHora(assinante.pagoAte)}. Escolha um plano para continuar depois desse horário.`
+        : urgente
+          ? `Falta${dias === 1 ? "" : "m"} ${dias} dia${dias === 1 ? "" : "s"}. Escolha um plano para continuar depois dessa data.`
+          : `Faltam ${dias} dias. Depois dessa data, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`
       : urgente
         ? `Seu teste termina em ${formatarData(assinante.testeAte)}. Escolha um plano para não perder o acesso.`
         : `Termina em ${formatarData(assinante.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`;
@@ -172,8 +181,8 @@ export function PlanoAtual({ user, assinante, status, admin }) {
   } else if (status === "liberado") {
     titulo = origemLiberacao(assinante) === "cortesia" ? "Acesso liberado por cortesia" : "Acesso liberado";
     detalhe = pagouDeVerdade(assinante)
-      ? `Liberado até ${formatarData(assinante?.pagoAte)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}/mês ou o anual de ${formatBRL(PRECO_ANUAL)}, que já está desbloqueado para você.`
-      : `Liberado até ${formatarData(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês e o anual de ${formatBRL(PRECO_ANUAL)} é liberado após o primeiro mês pago.`;
+      ? `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}/mês ou o anual de ${formatBRL(PRECO_ANUAL)}, que já está desbloqueado para você.`
+      : `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês e o anual de ${formatBRL(PRECO_ANUAL)} é liberado após o primeiro mês pago.`;
   } else if (status === "teste") {
     titulo = "Teste grátis";
     detalhe = dias

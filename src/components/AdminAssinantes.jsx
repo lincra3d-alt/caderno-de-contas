@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, Gift, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
 import { collection, deleteDoc, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, dadosCortesia, dadosPagamento, formatarData, origemLiberacao, paraData, statusAssinatura } from "../lib/assinatura";
+import { PRECO_ANUAL, PRECO_MENSAL, UNIDADES_CORTESIA, assinanteEhAdmin, dadosCortesiaDuracao, dadosPagamento, formatarData, formatarDataHora, formatarTerminoAcesso, origemLiberacao, paraData, statusAssinatura, textoConfirmacaoCortesia, textoDuracaoCortesia, validarCortesiaPersonalizada } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
 import { criarCodigo, statusCodigo } from "../lib/codigos";
 
@@ -30,6 +30,12 @@ export default function AdminAssinantes() {
   const [gerando, setGerando] = useState(false);
   const [ultimoCodigo, setUltimoCodigo] = useState(null);
   const [copiadoCodigo, setCopiadoCodigo] = useState(false);
+  // Cortesia personalizada: qual assinante está com o formulário
+  // aberto, quantidade e unidade escolhidas e erro de validação.
+  const [cortesiaAberta, setCortesiaAberta] = useState(null);
+  const [cortesiaQuantidade, setCortesiaQuantidade] = useState("");
+  const [cortesiaUnidade, setCortesiaUnidade] = useState("dias");
+  const [erroCortesia, setErroCortesia] = useState(null);
 
   useEffect(() => {
     return onSnapshot(
@@ -146,22 +152,33 @@ export default function AdminAssinantes() {
     }
   }
 
-  async function liberarCortesia(assinante, dias) {
+  function abrirCortesia(assinante) {
+    setCortesiaAberta(assinante.id);
+    setCortesiaQuantidade("");
+    setCortesiaUnidade("dias");
+    setErroCortesia(null);
+  }
+
+  async function liberarCortesiaPersonalizada(assinante) {
     if (assinanteEhAdmin(assinante)) return;
-    const nome = assinante.nome || assinante.email || "esta conta";
-    if (!window.confirm(`Liberar cortesia de ${dias} dias para ${nome}? Não é pagamento: o período de cortesia não entra na receita e não conta como pagante, mesmo se a pessoa já pagou um dia. Quem já pagou mantém o anual desbloqueado; quem nunca pagou continua sem desbloquear.`)) return;
+    const validacao = validarCortesiaPersonalizada(cortesiaQuantidade, cortesiaUnidade);
+    if (!validacao.ok) { setErroCortesia(validacao.erro); return; }
+    if (!window.confirm(textoConfirmacaoCortesia(assinante, cortesiaQuantidade, cortesiaUnidade))) return;
     setSalvando(assinante.id);
     setErro(null);
+    setErroCortesia(null);
     try {
       // Cortesia soma a partir da mesma base do pagamento, mas o
       // acesso atual vira cortesia para todo mundo (acessoPago false,
       // fora da receita), preservando quem já pagou alguma vez para
-      // o anual continuar desbloqueado.
-      const dados = dadosCortesia(assinante, dias);
+      // o anual continuar desbloqueado. Os campos gravados são os
+      // mesmos em qualquer duração, de minutos a meses.
+      const dados = dadosCortesiaDuracao(assinante, validacao.minutos);
       await updateDoc(doc(db, "assinantes", assinante.id), {
         ...dados,
         pagoAte: Timestamp.fromDate(dados.pagoAte),
       });
+      setCortesiaAberta(null);
     } catch (err) {
       console.error(err);
       setErro("Não foi possível liberar a cortesia. Confira as regras do Firestore.");
@@ -229,7 +246,7 @@ export default function AdminAssinantes() {
               <h2 style={{ fontSize: 18, margin: 0 }}>Assinantes</h2>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{totalClientes} cliente(s) cadastrado(s)</div>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3, lineHeight: 1.55 }}>
-                Os botões +30 e +365 dias confirmam pagamento e entram na receita. Cortesia libera sem pagamento e fica fora da receita, mesmo para quem já pagou um dia; quem já pagou mantém o anual desbloqueado.
+                Os botões +30 e +365 dias confirmam pagamento e entram na receita. A cortesia é personalizada, em minutos, horas, dias ou meses: libera sem pagamento e fica fora da receita, mesmo para quem já pagou um dia; quem já pagou mantém o anual desbloqueado.
               </div>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 280px", maxWidth: 420 }}>
@@ -265,15 +282,19 @@ export default function AdminAssinantes() {
                       ? (origemLiberacao(a) === "cortesia" ? STATUS.liberadoCortesia : STATUS.liberadoCodigo)
                       : (STATUS[status] || STATUS.vencido);
                     const ocupado = salvando === a.id;
+                    const cortesiaDeste = cortesiaAberta === a.id;
+                    const validacaoCortesia = cortesiaDeste ? validarCortesiaPersonalizada(cortesiaQuantidade, cortesiaUnidade) : null;
+                    const fimCortesia = validacaoCortesia?.ok ? dadosCortesiaDuracao(a, validacaoCortesia.minutos).pagoAte : null;
                     return (
-                      <tr key={a.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                      <React.Fragment key={a.id}>
+                      <tr style={{ borderBottom: cortesiaDeste ? "none" : "1px solid var(--line)" }}>
                         <td style={{ padding: "13px 8px" }}>
                           <div style={{ fontWeight: 700 }}>{a.nome || "Sem nome"}</div>
                           <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>{a.email || "Sem e-mail"}</div>
                         </td>
                         <td style={{ padding: "13px 8px" }}>{formatarData(a.criadoEm)}</td>
                         <td style={{ padding: "13px 8px" }}>{admin ? "—" : formatarData(a.testeAte)}</td>
-                        <td style={{ padding: "13px 8px", fontWeight: 700 }}>{admin ? "—" : formatarData(a.pagoAte)}</td>
+                        <td style={{ padding: "13px 8px", fontWeight: 700 }}>{admin ? "—" : formatarTerminoAcesso(a.pagoAte)}</td>
                         <td style={{ padding: "13px 8px", textTransform: admin ? "none" : "capitalize" }}>{admin ? "Administrador" : a.plano === "codigo" ? "Código" : a.plano === "cortesia" ? "Cortesia" : a.plano || "teste"}</td>
                         <td style={{ padding: "13px 8px" }}>
                           <span style={{ display: "inline-flex", borderRadius: 999, padding: "4px 9px", fontWeight: 700, color: visual.cor, background: visual.fundo }}>{visual.label}</span>
@@ -289,11 +310,8 @@ export default function AdminAssinantes() {
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberar(a, 365)}>
                               <CalendarPlus size={15} /> +365 dias
                             </button>
-                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberarCortesia(a, 30)} title="Liberar 30 dias de cortesia, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
-                              <Gift size={15} /> Cortesia +30
-                            </button>
-                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberarCortesia(a, 365)} title="Liberar 365 dias de cortesia, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
-                              <Gift size={15} /> Cortesia +365
+                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => (cortesiaDeste ? setCortesiaAberta(null) : abrirCortesia(a))} title="Liberar cortesia personalizada em minutos, horas, dias ou meses, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
+                              <Gift size={15} /> Cortesia personalizada
                             </button>
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => alternarBloqueio(a)} style={{ color: a.bloqueado ? "var(--income)" : "var(--expense)" }}>
                               {a.bloqueado ? <Unlock size={15} /> : <Ban size={15} />} {a.bloqueado ? "Desbloquear" : "Bloquear"}
@@ -302,6 +320,46 @@ export default function AdminAssinantes() {
                           )}
                         </td>
                       </tr>
+                      {cortesiaDeste && !admin && (
+                        <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                          <td colSpan={7} style={{ padding: "4px 8px 16px" }}>
+                            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", background: "var(--teal-soft)", borderRadius: 12, padding: "14px 16px" }}>
+                              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-soft)" }}>
+                                Quantidade
+                                <input className="cdc-input" type="number" min="1" step="1" value={cortesiaQuantidade}
+                                  onChange={(e) => { setCortesiaQuantidade(e.target.value); setErroCortesia(null); }}
+                                  placeholder="Ex.: 2" style={{ width: 110, marginTop: 6, display: "block" }} />
+                              </label>
+                              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-soft)" }}>
+                                Unidade
+                                <select className="cdc-input" value={cortesiaUnidade}
+                                  onChange={(e) => { setCortesiaUnidade(e.target.value); setErroCortesia(null); }}
+                                  style={{ width: 130, marginTop: 6, display: "block" }}>
+                                  {UNIDADES_CORTESIA.map((u) => (
+                                    <option key={u.id} value={u.id}>{u.label}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <button type="button" className="cdc-btn-primary" disabled={ocupado} onClick={() => liberarCortesiaPersonalizada(a)} style={{ padding: "11px 16px", fontWeight: 700 }}>
+                                <Gift size={15} /> {ocupado ? "Liberando..." : "Liberar cortesia"}
+                              </button>
+                              <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => setCortesiaAberta(null)}>
+                                Cancelar
+                              </button>
+                              <div style={{ flex: "1 1 260px", fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.55 }}>
+                                {erroCortesia ? (
+                                  <span style={{ color: "var(--expense)", fontWeight: 600 }}>{erroCortesia}</span>
+                                ) : fimCortesia ? (
+                                  <>Cortesia de {textoDuracaoCortesia(cortesiaQuantidade, cortesiaUnidade)}: o acesso fica liberado até <strong>{formatarDataHora(fimCortesia)}</strong>, sem apagar o tempo de teste ou de acesso que ainda resta. Não é pagamento e não entra na receita.</>
+                                ) : (
+                                  <>Escolha quanto tempo liberar. Mês vale 30 dias. Não é pagamento e não entra na receita.</>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
