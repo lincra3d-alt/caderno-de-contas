@@ -4,7 +4,7 @@ Checklist ordenado para publicar o pacote de venda do Caderno de Contas
 (teste de 7 dias, mensal R$ 9,90, anual R$ 99,90 após o primeiro mês
 pago, Pix manual, painel do administrador, código de liberação e PIN).
 
-Estado conhecido em 26/12/2026:
+Estado conhecido em 27/12/2026:
 
 - O pacote está na branch de prévia `previa-pacote-venda`, testado
   localmente contra o banco real. Nada dele está no site no ar.
@@ -16,17 +16,19 @@ Estado conhecido em 26/12/2026:
   pelo painel e resgatar código na prévia são recusados pelo banco.
 - As **regras de transição v2** (mesma transição, mais
   `pagouDeVerdade`, plano `codigo` e resgate somando a partir do fim
-  do teste vigente) precisam ser publicadas **substituindo a v1
-  antes do teste de liberação/resgate na prévia**. Publicar a v2 não
-  muda o acesso de quem usa o site atual: ela continua sem exigir
-  assinatura para abrir os cadernos. Guardar cópia da v1 antes de
-  colar a v2, como caminho de volta.
+  do teste vigente) foram **publicadas em 27/12/2026 substituindo a
+  v1**. Depois da publicação, o Junior conferiu o site atual
+  funcionando, com o caderno abrindo normalmente. A v2 continua sem
+  exigir assinatura para abrir os cadernos, então ela não muda o
+  acesso de quem usa o site atual. A cópia da v1 fica guardada como
+  caminho de volta. Com a v2 valendo, liberar pelo painel e resgatar
+  código na prévia já podem ser testados.
 - As **regras completas** (`firestore.rules` da branch) ainda **não**
   foram publicadas. São elas que exigem assinatura válida para acessar
   os dados e que fazem o link público de parcelas expirar de verdade
-  no banco. Elas substituem as regras de transição (v1 ou v2, a que
-  estiver valendo) **junto com o site novo**, na ordem da seção
-  "Publicação" abaixo, nunca antes do site.
+  no banco. Elas substituem as regras de transição v2 **junto com o
+  site novo**, na ordem da seção "Publicação" abaixo, nunca antes do
+  site.
 - A publicação do site estava pausada por créditos do Netlify zerados
   (última publicação no ar em 23/12/2026). Conferir se liberou antes
   de começar; sem site novo no ar, não publicar as regras completas.

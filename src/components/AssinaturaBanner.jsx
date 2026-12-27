@@ -1,42 +1,27 @@
 import React, { useEffect, useState } from "react";
-import { CalendarClock, Check, Copy, Crown, Sparkles, X } from "lucide-react";
+import { CalendarClock, Crown, Sparkles, X } from "lucide-react";
 import {
-  BENEFICIARIO_PIX,
-  CHAVE_PIX,
   DIAS_AVISO_RENOVACAO,
   EMAIL_SUPORTE,
-  PRAZO_LIBERACAO,
   PRECO_ANUAL,
   PRECO_MENSAL,
   diasRestantesPlano,
   diasRestantesTeste,
-  pagouDeVerdade,
   formatarData,
 } from "../lib/assinatura";
 import { formatBRL } from "../lib/theme";
+import PlanosPagamento from "./PlanosPagamento";
 
-// Planos e como pagar, no mesmo desenho da tela de acesso vencido.
-// O anual só é pagável depois do primeiro mês pago; antes disso ele
-// aparece como recompensa bloqueada, igual na landing e no vencido.
-function PlanosDialog({ user, assinante, onClose, renovacao = false }) {
-  const [copiado, setCopiado] = useState(false);
-  const jaPagou = pagouDeVerdade(assinante);
-
+// Modal de planos: escolha clicável, pagamento com valor travado no
+// plano escolhido, campo de código de liberação e suporte. Quem está
+// em teste, liberado por código ou perto da renovação chega aqui pelo
+// banner ou pelas configurações, sem precisar vencer para ver o código.
+function PlanosDialog({ user, assinante, onClose, renovacao = false, abrirNoCodigo = false }) {
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-
-  async function copiarChave() {
-    try {
-      await navigator.clipboard.writeText(CHAVE_PIX);
-      setCopiado(true);
-      setTimeout(() => setCopiado(false), 2000);
-    } catch {
-      setCopiado(false);
-    }
-  }
 
   return (
     <div className="cdc-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -55,61 +40,7 @@ function PlanosDialog({ user, assinante, onClose, renovacao = false }) {
           </button>
         </div>
         <div className="cdc-dialog-body">
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-            <div style={{ border: "1px solid var(--line)", borderRadius: 16, padding: 18 }}>
-              <div style={{ fontWeight: 700, marginBottom: 6 }}>Mensal</div>
-              <div style={{ fontSize: 28, fontWeight: 800 }}>
-                {formatBRL(PRECO_MENSAL)}
-                <span style={{ fontSize: 14, color: "var(--ink-soft)", fontWeight: 600 }}>/mês</span>
-              </div>
-              <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 6 }}>
-                30 dias de acesso após a confirmação do pagamento.
-              </div>
-            </div>
-            {jaPagou ? (
-              <div style={{ border: "2px solid var(--teal)", borderRadius: 16, padding: 18, background: "var(--teal-soft)" }}>
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>Anual · 2 meses grátis</div>
-                <div style={{ fontSize: 28, fontWeight: 800 }}>
-                  {formatBRL(PRECO_ANUAL)}
-                  <span style={{ fontSize: 14, color: "var(--ink-soft)", fontWeight: 600 }}>/ano</span>
-                </div>
-                <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 6 }}>
-                  365 dias de acesso após a confirmação. Você paga 10 meses e usa 12.
-                </div>
-              </div>
-            ) : (
-              <div style={{ border: "1px dashed var(--line-strong)", borderRadius: 16, padding: 18 }}>
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>Anual · {formatBRL(PRECO_ANUAL)}/ano</div>
-                <div style={{ color: "var(--ink-soft)", fontSize: 13, lineHeight: 1.6 }}>
-                  Com 2 meses grátis em relação ao mensal. Esse plano é liberado após o
-                  primeiro mês pago, como recompensa de quem continua.
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div style={{ background: "var(--paper)", border: "1px dashed var(--line-strong)", borderRadius: 16, padding: 18, marginTop: 14 }}>
-            <h2 style={{ fontSize: 15, margin: "0 0 10px" }}>Como pagar</h2>
-            <ol style={{ margin: 0, paddingLeft: 20, color: "var(--ink-soft)", lineHeight: 1.7, fontSize: 14 }}>
-              <li>Faça o Pix para a chave abaixo, no valor do plano escolhido.</li>
-              <li>
-                Envie o comprovante para {EMAIL_SUPORTE} informando o e-mail da sua conta:{" "}
-                <strong style={{ color: "var(--ink)" }}>{user?.email}</strong>.
-              </li>
-              <li>Seu acesso é liberado {PRAZO_LIBERACAO} após o envio do comprovante e continua sem interrupção.</li>
-            </ol>
-            <div style={{ marginTop: 14, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-              <code style={{ flex: "1 1 240px", background: "#fff", border: "1px solid var(--line)", borderRadius: 10, padding: "11px 13px", fontSize: 13, overflowWrap: "anywhere" }}>
-                {CHAVE_PIX}
-              </code>
-              <button type="button" className="cdc-btn-ghost" onClick={copiarChave}>
-                {copiado ? <Check size={16} /> : <Copy size={16} />} {copiado ? "Copiado" : "Copiar chave"}
-              </button>
-            </div>
-            <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 10 }}>
-              Beneficiário: {BENEFICIARIO_PIX}
-            </div>
-          </div>
+          <PlanosPagamento user={user} assinante={assinante} mostrarCodigo autoFocusCodigo={abrirNoCodigo} />
         </div>
       </div>
     </div>
@@ -190,20 +121,31 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
           <strong>{texto}.</strong>{" "}
           <span style={{ color: "var(--ink-soft)" }}>{detalhe}</span>
         </div>
-        <button
-          type="button"
-          className="cdc-btn-primary"
-          onClick={() => setPlanosAbertos(true)}
-          style={{ padding: "9px 16px", fontWeight: 700, flexShrink: 0 }}
-        >
-          {renovacao ? "Renovar" : "Ver planos"}
-        </button>
+        <span style={{ display: "flex", gap: 8, flexWrap: "wrap", flexShrink: 0 }}>
+          <button
+            type="button"
+            className="cdc-btn-ghost"
+            onClick={() => setPlanosAbertos("codigo")}
+            style={{ padding: "9px 14px", fontWeight: 700 }}
+          >
+            Tenho um código
+          </button>
+          <button
+            type="button"
+            className="cdc-btn-primary"
+            onClick={() => setPlanosAbertos("planos")}
+            style={{ padding: "9px 16px", fontWeight: 700 }}
+          >
+            {renovacao ? "Renovar" : "Ver planos"}
+          </button>
+        </span>
       </div>
       {planosAbertos && (
         <PlanosDialog
           user={user}
           assinante={assinante}
           renovacao={renovacao}
+          abrirNoCodigo={planosAbertos === "codigo"}
           onClose={() => setPlanosAbertos(false)}
         />
       )}
