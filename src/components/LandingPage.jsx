@@ -110,10 +110,8 @@ const css = `
     .lp-features, .lp-steps, .lp-pricing { grid-template-columns: minmax(0, 1fr); }
     .lp-section { padding: 60px 0; }
     .lp-h2 { font-size: 28px; }
-    .lp-collage { height: 420px; }
-    .lp-photo:nth-child(1) { height: 170px !important; top: 0 !important; }
-    .lp-photo:nth-child(2) { height: 220px !important; top: 24px !important; }
-    .lp-photo:nth-child(3) { height: 230px !important; top: 140px !important; }
+    .lp-collage { height: 400px; }
+    .lp-photo:nth-child(1) { height: 380px !important; top: 0 !important; }
     .lp-cta { padding: 36px 24px; }
     .lp-nav-cta-text { display: none; }
     .lp-google { width: 100%; justify-content: center; }
@@ -259,19 +257,19 @@ function CartaoShot() {
           <span>vence dia 20</span>
         </div>
         <div style={{ fontSize: 10, opacity: 0.75, marginTop: 8 }}>Fatura de dezembro</div>
-        <div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>R$ 1.932,40</div>
+        <div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>R$ 847,30</div>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--ink-soft)", marginBottom: 4 }}>
         <span>Limite usado</span>
-        <span className="mono">R$ 3.400 de R$ 5.000</span>
+        <span className="mono">R$ 1.480 de R$ 3.000</span>
       </div>
       <div style={{ height: 6, borderRadius: 3, background: "var(--line)", overflow: "hidden", display: "flex" }}>
         <div style={{ width: "39%", height: "100%", background: "var(--gold, #C9A227)" }} />
         <div style={{ width: "29%", height: "100%", background: "#5B5F8A" }} />
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, marginTop: 5 }}>
-        <span style={{ color: "var(--ink-soft)" }}>cartão R$ 1.932 · empréstimo R$ 1.468</span>
-        <strong className="mono" style={{ color: "var(--income)" }}>livre R$ 1.600</strong>
+        <span style={{ color: "var(--ink-soft)" }}>cartão R$ 847 · empréstimo R$ 633</span>
+        <strong className="mono" style={{ color: "var(--income)" }}>livre R$ 1.520</strong>
       </div>
     </div>
   );
@@ -384,7 +382,7 @@ function ContasShot() {
         </div>
       ))}
       <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0 0", borderTop: "1px dashed var(--line)", fontSize: 10, color: "var(--teal)" }}>
-        <PiggyBank size={11} /> Cofrinho Viagem, fora do total <strong className="mono" style={{ marginLeft: "auto" }}>R$ 1.200,00</strong>
+        <PiggyBank size={11} /> Cofrinho Viagem, fora do total <strong className="mono" style={{ marginLeft: "auto" }}>R$ 650,00</strong>
       </div>
     </div>
   );
@@ -395,18 +393,18 @@ function SalarioShot() {
     <div className="lp-mini">
       <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6 }}>Salário em fevereiro</div>
       {[
-        ["Adiantamento em 20/02", "R$ 2.000,00"],
-        ["Salário líquido em 05/02", "R$ 3.000,00"],
+        ["Adiantamento em 20/02", "R$ 840,00"],
+        ["Salário líquido em 05/02", "R$ 1.960,00"],
       ].map(([t, v]) => (
         <div key={t} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "3px 0" }}>
           <span style={{ color: "var(--ink-soft)" }}>{t}</span>
           <strong className="mono" style={{ color: "var(--income)" }}>{v}</strong>
         </div>
       ))}
-      <div style={{ fontSize: 10, color: "var(--ink-faint)", padding: "2px 0 4px" }}>bruto R$ 5.000 − adiantamento de janeiro R$ 2.000</div>
+      <div style={{ fontSize: 10, color: "var(--ink-faint)", padding: "2px 0 4px" }}>bruto R$ 2.800 − adiantamento de janeiro R$ 840</div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, paddingTop: 5, borderTop: "1px solid var(--line)" }}>
         <strong>Total do salário no ciclo</strong>
-        <strong className="mono">R$ 5.000,00</strong>
+        <strong className="mono">R$ 2.800,00</strong>
       </div>
     </div>
   );
@@ -440,8 +438,8 @@ function DevoShot() {
 function NotaShot() {
   const itens = [
     ["Arroz 5 kg", "Você", "R$ 24,90", true],
-    ["Queijo muçarela", "Mãe", "R$ 18,40", false],
-    ["Presunto", "Mãe", "R$ 12,75", false],
+    ["Queijo muçarela", "Amigo", "R$ 18,40", false],
+    ["Presunto", "Amigo", "R$ 12,75", false],
     ["Café 500 g", "Você", "R$ 16,90", true],
   ];
   return (
@@ -460,7 +458,7 @@ function NotaShot() {
         </div>
       ))}
       <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "9px 12px", background: "var(--paper)", borderTop: "1px dashed var(--line-strong)", color: "var(--teal)", fontWeight: 700, fontSize: 11 }}>
-        <Link2 size={13} /> Link para a mãe pagar R$ 31,15
+        <Link2 size={13} /> Link para o amigo pagar R$ 31,15
       </div>
     </div>
   );
@@ -480,9 +478,7 @@ const RECURSOS = [
 ];
 
 const FOTOS = [
-  { src: "/criador/rio.jpg", legenda: "Rio de Janeiro", style: { width: "64%", height: 230, left: "2%", top: 10, transform: "rotate(-5deg)", zIndex: 1 }, pos: "22% 40%" },
-  { src: "/criador/torcida.jpg", legenda: "Dia de jogo", style: { width: "40%", height: 290, right: "0%", top: 40, transform: "rotate(6deg)", zIndex: 2 }, pos: "50% 30%" },
-  { src: "/criador/praia.jpg", legenda: "Mar e sol", style: { width: "44%", height: 300, left: "24%", top: 175, transform: "rotate(-1.5deg)", zIndex: 3 }, pos: "60% 55%" },
+  { src: "/criador/rio.jpg", legenda: "Robson Adriano", style: { width: "82%", height: 460, left: "9%", top: 6, transform: "rotate(-1.5deg)", zIndex: 1 }, pos: "29% 38%" },
 ];
 
 // Vídeos curtos de passo a passo, os mesmos da ajuda dentro do app.
@@ -703,13 +699,13 @@ export default function LandingPage() {
             <div className="lp-kicker">Quem criou</div>
             <h2 className="lp-h2">Criado por Robson Adriano</h2>
             <p className="lp-sub" style={{ marginBottom: 16 }}>
-              O Caderno de Contas nasceu de uma necessidade real: anotar os gastos sem perder tempo e saber, de verdade, quanto sobra no fim do mês, mesmo com cartão, parcelas e contas da casa no meio.
+              Eu criei o Caderno de Contas primeiro para mim. Minha rotina é corrida, o dinheiro entra em partes — salário, adiantamento — e sai em cartão, parcela, empréstimo e conta dividida. Eu precisava anotar em segundos e saber, de verdade, quanto estava livre, sem montar planilha e sem me enganar com o saldo da conta.
             </p>
             <p className="lp-sub" style={{ marginBottom: 26 }}>
-              Cada função foi pensada para o dia a dia brasileiro: Pix, cartão de crédito, parcelamento e conta dividida com quem mora junto.
+              Uso o app todos os dias para controlar as minhas próprias contas. É por isso que cada função existe: porque fez falta na prática — do adiantamento que não pode ser contado duas vezes à nota do mercado dividida item a item.
             </p>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <img src="/criador/torcida.jpg" alt="" style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", objectPosition: "50% 35%", border: "3px solid #fff", boxShadow: "0 4px 14px rgba(26,35,50,0.2)" }} />
+              <img src="/criador/rio.jpg" alt="" style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", objectPosition: "29% 32%", border: "3px solid #fff", boxShadow: "0 4px 14px rgba(26,35,50,0.2)" }} />
               <div>
                 <div style={{ fontWeight: 700 }}>Robson Adriano</div>
                 <div style={{ fontSize: 13, color: "var(--ink-soft)" }}>Criador do Caderno de Contas</div>
