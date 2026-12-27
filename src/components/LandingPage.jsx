@@ -699,13 +699,15 @@ export default function LandingPage() {
             <div className="lp-kicker">Quem criou</div>
             <h2 className="lp-h2">Criado por Robson Adriano</h2>
             <p className="lp-sub" style={{ marginBottom: 16 }}>
-              Eu criei o Caderno de Contas primeiro para mim. Minha rotina é corrida, o dinheiro entra em partes — salário, adiantamento — e sai em cartão, parcela, empréstimo e conta dividida. Eu precisava anotar em segundos e saber, de verdade, quanto estava livre, sem montar planilha e sem me enganar com o saldo da conta.
+              Eu criei o Caderno de Contas primeiro para mim. Minha rotina é corrida, o dinheiro entra em partes, salário e adiantamento, e sai em cartão, parcela, empréstimo e conta dividida. Eu precisava anotar em segundos e saber, de verdade, quanto estava livre, sem montar planilha e sem me enganar com o saldo da conta.
             </p>
             <p className="lp-sub" style={{ marginBottom: 26 }}>
-              Uso o app todos os dias para controlar as minhas próprias contas. É por isso que cada função existe: porque fez falta na prática — do adiantamento que não pode ser contado duas vezes à nota do mercado dividida item a item.
+              Uso o app todos os dias para controlar as minhas próprias contas. É por isso que cada função existe: porque fez falta na prática, do adiantamento que não pode ser contado duas vezes à nota do mercado dividida item a item.
             </p>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <img src="/criador/rio.jpg" alt="" style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", objectPosition: "29% 32%", border: "3px solid #fff", boxShadow: "0 4px 14px rgba(26,35,50,0.2)" }} />
+              <span style={{ width: 72, height: 72, flexShrink: 0, borderRadius: "50%", overflow: "hidden", border: "3px solid #fff", boxShadow: "0 4px 14px rgba(26,35,50,0.2)", display: "inline-block" }}>
+                <img src="/criador/rio.jpg" alt="" style={{ width: "100%", height: "100%", display: "block", objectFit: "cover", objectPosition: "29% 36%", transform: "scale(3.4)", transformOrigin: "29% 36%" }} />
+              </span>
               <div>
                 <div style={{ fontWeight: 700 }}>Robson Adriano</div>
                 <div style={{ fontSize: 13, color: "var(--ink-soft)" }}>Criador do Caderno de Contas</div>

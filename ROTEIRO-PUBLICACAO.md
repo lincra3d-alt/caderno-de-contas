@@ -8,14 +8,25 @@ Estado conhecido em 26/12/2026:
 
 - O pacote está na branch de prévia `previa-pacote-venda`, testado
   localmente contra o banco real. Nada dele está no site no ar.
-- As **regras de transição** já foram publicadas no Firestore em
+- As **regras de transição v1** foram publicadas no Firestore em
   26/12/2026 (acrescentam assinantes, códigos e PIN sem exigir
   assinatura para abrir os cadernos). O painel abriu e o PIN do
-  administrador foi gravado com elas.
+  administrador foi gravado com elas. A **v1 não conhece** o campo
+  `pagouDeVerdade` nem o plano `codigo`: com ela valendo, liberar
+  pelo painel e resgatar código na prévia são recusados pelo banco.
+- As **regras de transição v2** (mesma transição, mais
+  `pagouDeVerdade`, plano `codigo` e resgate somando a partir do fim
+  do teste vigente) precisam ser publicadas **substituindo a v1
+  antes do teste de liberação/resgate na prévia**. Publicar a v2 não
+  muda o acesso de quem usa o site atual: ela continua sem exigir
+  assinatura para abrir os cadernos. Guardar cópia da v1 antes de
+  colar a v2, como caminho de volta.
 - As **regras completas** (`firestore.rules` da branch) ainda **não**
   foram publicadas. São elas que exigem assinatura válida para acessar
   os dados e que fazem o link público de parcelas expirar de verdade
-  no banco.
+  no banco. Elas substituem as regras de transição (v1 ou v2, a que
+  estiver valendo) **junto com o site novo**, na ordem da seção
+  "Publicação" abaixo, nunca antes do site.
 - A publicação do site estava pausada por créditos do Netlify zerados
   (última publicação no ar em 23/12/2026). Conferir se liberou antes
   de começar; sem site novo no ar, não publicar as regras completas.
