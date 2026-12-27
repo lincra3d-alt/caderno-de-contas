@@ -29,6 +29,7 @@ import { TUTORIAIS, TUTORIAIS_VITRINE } from "../lib/tutoriais";
 import { signInWithGoogle } from "../firebase";
 import { parseRapido } from "../lib/quickParse";
 import { PRAZO_LIBERACAO } from "../lib/assinatura";
+import { VersaoRodape } from "./SobreApp";
 import { theme, globalStyle, formatBRL, formatDateShort } from "../lib/theme";
 
 const FRASES = ["almoço 45 no crédito nubank", "uber 23,50 ontem", "recebi salário 3200", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
@@ -732,6 +733,7 @@ export default function LandingPage() {
       <footer style={{ borderTop: "1px solid var(--line)", padding: "26px 0", fontSize: 13, color: "var(--ink-soft)" }}>
         <div className="lp-wrap" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <span>© {new Date().getFullYear()} Caderno de Contas</span>
+          <VersaoRodape />
           <span>Criado por Robson Adriano</span>
         </div>
       </footer>

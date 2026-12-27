@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, Gift, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
 import { collection, deleteDoc, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, baseLiberacao, dadosCortesia, formatarData, origemLiberacao, paraData, statusAssinatura } from "../lib/assinatura";
+import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, dadosCortesia, dadosPagamento, formatarData, origemLiberacao, paraData, statusAssinatura } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
 import { criarCodigo, statusCodigo } from "../lib/codigos";
 
@@ -113,7 +113,9 @@ export default function AdminAssinantes() {
         if (origemLiberacao(a) === "cortesia") contagem.liberadoCortesia += 1;
         else contagem.liberadoCodigo += 1;
       }
-      // Só pagamento real entra na receita: código e cortesia não contam.
+      // Só acesso atual pago entra na receita: cortesia e código não
+      // contam, nem para quem já pagou um dia (status pagante já
+      // reflete o campo acessoPago).
       if (status === "pagante") {
         receitaMensalEstimada += a.plano === "anual" ? PRECO_ANUAL / 12 : PRECO_MENSAL;
       }
@@ -129,14 +131,12 @@ export default function AdminAssinantes() {
       // Soma a partir do fim do teste vigente ou do pagoAte vigente,
       // o que for maior: pagar durante o teste não apaga os dias de
       // teste que restavam. Liberar pelo painel é confirmar pagamento
-      // real, então marca pagouDeVerdade (desbloqueia o anual).
-      const base = baseLiberacao(assinante);
-      const novoPagoAte = new Date(base.getTime() + dias * 24 * 60 * 60 * 1000);
+      // real: marca o acesso atual como pago (conta na receita) e a
+      // pessoa como quem já pagou alguma vez (desbloqueia o anual).
+      const dados = dadosPagamento(assinante, dias);
       await updateDoc(doc(db, "assinantes", assinante.id), {
-        pagoAte: Timestamp.fromDate(novoPagoAte),
-        plano: dias >= 365 ? "anual" : "mensal",
-        pagouDeVerdade: true,
-        bloqueado: false,
+        ...dados,
+        pagoAte: Timestamp.fromDate(dados.pagoAte),
       });
     } catch (err) {
       console.error(err);
@@ -149,13 +149,14 @@ export default function AdminAssinantes() {
   async function liberarCortesia(assinante, dias) {
     if (assinanteEhAdmin(assinante)) return;
     const nome = assinante.nome || assinante.email || "esta conta";
-    if (!window.confirm(`Liberar cortesia de ${dias} dias para ${nome}? Não é pagamento: não entra na receita, não conta como pagante e não desbloqueia o anual.`)) return;
+    if (!window.confirm(`Liberar cortesia de ${dias} dias para ${nome}? Não é pagamento: o período de cortesia não entra na receita e não conta como pagante, mesmo se a pessoa já pagou um dia. Quem já pagou mantém o anual desbloqueado; quem nunca pagou continua sem desbloquear.`)) return;
     setSalvando(assinante.id);
     setErro(null);
     try {
-      // Cortesia soma a partir da mesma base do pagamento, mas não
-      // marca pagouDeVerdade: quem nunca pagou fica liberado sem
-      // pagamento (plano "cortesia") e quem já pagou continua pagante.
+      // Cortesia soma a partir da mesma base do pagamento, mas o
+      // acesso atual vira cortesia para todo mundo (acessoPago false,
+      // fora da receita), preservando quem já pagou alguma vez para
+      // o anual continuar desbloqueado.
       const dados = dadosCortesia(assinante, dias);
       await updateDoc(doc(db, "assinantes", assinante.id), {
         ...dados,
@@ -228,7 +229,7 @@ export default function AdminAssinantes() {
               <h2 style={{ fontSize: 18, margin: 0 }}>Assinantes</h2>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{totalClientes} cliente(s) cadastrado(s)</div>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3, lineHeight: 1.55 }}>
-                Os botões +30 e +365 dias confirmam pagamento e entram na receita. Cortesia libera sem pagamento, fora da receita e sem desbloquear o anual.
+                Os botões +30 e +365 dias confirmam pagamento e entram na receita. Cortesia libera sem pagamento e fica fora da receita, mesmo para quem já pagou um dia; quem já pagou mantém o anual desbloqueado.
               </div>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 280px", maxWidth: 420 }}>

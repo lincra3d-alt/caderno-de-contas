@@ -38,46 +38,102 @@ export function paraData(valor) {
   return Number.isNaN(data.getTime()) ? null : data;
 }
 
-// Pagamento real é diferente de liberação por código de emergência:
-// quem só resgatou código tem acesso até pagoAte, mas nunca pagou, então
-// não conta como pagante, não entra na receita e não desbloqueia o anual.
-// O campo pagouDeVerdade é gravado pelo painel ao liberar um pagamento
-// confirmado e preservado no resgate de código. Cadastros antigos, sem o
-// campo: pagoAte sem ultimoCodigo indica liberação pelo painel (pagamento);
-// com ultimoCodigo, a última liberação foi por código.
+// Dois conceitos separados, que antes se confundiam num campo só:
+//
+// 1. "Já pagou alguma vez" (pagouDeVerdade): governa o desbloqueio do
+//    plano anual. É gravado pelo painel ao liberar um pagamento
+//    confirmado e preservado em cortesia e resgate de código, então
+//    quem já pagou um dia continua com o anual desbloqueado mesmo
+//    durante um período de cortesia ou de código. Cadastros antigos,
+//    sem o campo: pagoAte sem ultimoCodigo indica liberação pelo
+//    painel (pagamento); com ultimoCodigo, a última liberação foi por
+//    código e não prova pagamento.
 export function pagouDeVerdade(assinante) {
   if (!assinante) return false;
   if (typeof assinante.pagouDeVerdade === "boolean") return assinante.pagouDeVerdade;
   return Boolean(assinante.pagoAte && !assinante.ultimoCodigo);
 }
 
-// Origem da liberação vigente de quem não pagou de verdade: código de
-// emergência resgatado pela pessoa (plano "codigo") ou cortesia dada
-// pelo administrador no painel (plano "cortesia", para a conta pessoal
-// do dono e para presentear). As duas são o mesmo estado "liberado":
-// fora dos pagantes, fora da receita e sem desbloquear o anual. O plano
-// guarda a origem da última liberação para o painel não confundir uma
-// com a outra.
+// 2. "O acesso atual é pago" (acessoPago): governa o status pagante,
+//    o contador de pagantes e a receita estimada do painel. Só o
+//    pagamento confirmado pelo painel marca true. Cortesia e código
+//    de emergência marcam false, mesmo para quem já pagou um dia:
+//    o período liberado de graça nunca conta como receita.
+//    Cadastros sem o campo (anteriores a esta separação) são lidos
+//    pela regra antiga, acessoPago inferido de pagouDeVerdade, para
+//    nenhum cadastro mudar de leitura sem ação do administrador ou
+//    resgate. Limite da inferência: um cadastro antigo de quem já
+//    pagou e depois ganhou cortesia ou código continua lido como
+//    pagante até a próxima liberação gravar o campo; é o
+//    comportamento de antes, preservado de propósito.
+export function acessoPago(assinante) {
+  if (!assinante) return false;
+  if (typeof assinante.acessoPago === "boolean") return assinante.acessoPago;
+  return pagouDeVerdade(assinante);
+}
+
+// Origem do acesso atual quando ele não é pago: código de emergência
+// resgatado pela pessoa (plano "codigo") ou cortesia dada pelo
+// administrador no painel (plano "cortesia", para a conta pessoal do
+// dono e para presentear). Vale também para quem já pagou um dia: o
+// plano guarda a origem do acesso vigente, não do último pagamento.
+// As duas são o mesmo estado "liberado": fora dos pagantes e fora da
+// receita. O desbloqueio do anual não depende daqui, e sim de
+// pagouDeVerdade.
 export function origemLiberacao(assinante) {
-  if (assinante?.plano === "cortesia") return "cortesia";
-  if (assinante?.plano === "codigo") return "codigo";
+  if (!assinante || acessoPago(assinante)) return null;
+  if (assinante.plano === "cortesia") return "cortesia";
+  if (assinante.plano === "codigo") return "codigo";
   return null;
 }
 
 // Dados que a cortesia do painel grava no assinante. Soma os dias a
-// partir da base (teste ou acesso vigente não se perdem) e preserva o
-// pagamento real de quem já pagou: essa pessoa continua pagante, com o
-// plano mensal/anual que tinha. Quem nunca pagou fica liberado sem
-// pagamento, com plano "cortesia": não vira pagante, não entra na
-// receita e não desbloqueia o anual. Não inventa ultimoCodigo.
+// partir da base (teste ou acesso vigente não se perdem). O acesso
+// atual vira cortesia para todo mundo, inclusive quem já pagou um
+// dia: acessoPago false e plano "cortesia", fora dos pagantes e da
+// receita. pagouDeVerdade é preservado, então quem já pagou mantém o
+// anual desbloqueado e quem nunca pagou continua sem desbloquear.
+// Não inventa ultimoCodigo.
 export function dadosCortesia(assinante, dias, agora = new Date()) {
-  const jaPagou = pagouDeVerdade(assinante);
   const base = baseLiberacao(assinante, agora);
   return {
     pagoAte: new Date(base.getTime() + dias * 24 * 60 * 60 * 1000),
-    plano: jaPagou ? (assinante?.plano === "anual" ? "anual" : "mensal") : "cortesia",
-    pagouDeVerdade: jaPagou,
+    plano: "cortesia",
+    pagouDeVerdade: pagouDeVerdade(assinante),
+    acessoPago: false,
     bloqueado: false,
+  };
+}
+
+// Dados que a liberação de pagamento confirmado do painel grava.
+// É a única ação que marca o acesso atual como pago e a pessoa como
+// quem já pagou alguma vez: volta a contar como pagante e na receita,
+// inclusive depois de um período de cortesia ou de código.
+export function dadosPagamento(assinante, dias, agora = new Date()) {
+  const base = baseLiberacao(assinante, agora);
+  return {
+    pagoAte: new Date(base.getTime() + dias * 24 * 60 * 60 * 1000),
+    plano: dias >= 365 ? "anual" : "mensal",
+    pagouDeVerdade: true,
+    acessoPago: true,
+    bloqueado: false,
+  };
+}
+
+// Dados que o resgate de código grava no assinante, na mesma
+// transação que marca o código como usado. Mesma separação da
+// cortesia: o acesso atual vira código (acessoPago false, plano
+// "codigo"), fora dos pagantes e da receita mesmo para quem já pagou
+// um dia, e pagouDeVerdade é preservado para o anual continuar
+// desbloqueado para quem já pagou.
+export function dadosCodigo(assinante, dias, codigo, agora = new Date()) {
+  const base = baseLiberacao(assinante, agora);
+  return {
+    pagoAte: new Date(base.getTime() + dias * 24 * 60 * 60 * 1000),
+    plano: "codigo",
+    pagouDeVerdade: pagouDeVerdade(assinante),
+    acessoPago: false,
+    ultimoCodigo: codigo,
   };
 }
 
@@ -99,7 +155,7 @@ export function statusAssinatura(assinante, agora = new Date()) {
   if (!assinante) return "sem-cadastro";
   if (assinante.bloqueado) return "bloqueado";
   const pagoAte = paraData(assinante.pagoAte);
-  if (pagoAte && pagoAte > agora) return pagouDeVerdade(assinante) ? "pagante" : "liberado";
+  if (pagoAte && pagoAte > agora) return acessoPago(assinante) ? "pagante" : "liberado";
   const testeAte = paraData(assinante.testeAte);
   if (testeAte && testeAte > agora) return "teste";
   return "vencido";

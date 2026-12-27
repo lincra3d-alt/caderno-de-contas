@@ -60,11 +60,15 @@ service cloud.firestore {
     // de teste que restavam. Limitação: essa folga permite no máximo 1h
     // além dos dias do código; a soma exata ao segundo não é garantível
     // porque o cliente calcula a data.
-    // Código não é pagamento: pagouDeVerdade precisa sair igual ao que
-    // já era (cadastros antigos sem o campo: pagoAte sem ultimoCodigo
-    // conta como pagamento pelo painel) e quem nunca pagou fica com
-    // plano 'codigo', nunca mensal/anual, então código não desbloqueia
-    // o anual nem conta como pagante.
+    // Código não é pagamento. Dois conceitos separados:
+    // pagouDeVerdade ("já pagou alguma vez", desbloqueia o anual)
+    // precisa sair igual ao que já era (cadastros antigos sem o
+    // campo: pagoAte sem ultimoCodigo conta como pagamento pelo
+    // painel); acessoPago ("o acesso atual é pago", conta como
+    // pagante e na receita) precisa sair false, com plano 'codigo',
+    // mesmo para quem já pagou um dia. Assim o período do código
+    // nunca conta como receita e o anual continua desbloqueado para
+    // quem já pagou.
     function resgateCodigoValido(userId) {
       let codigoId = request.resource.data.get('ultimoCodigo', '');
       let codigo = get(/databases/$(database)/documents/codigosLiberacao/$(codigoId)).data;
@@ -78,7 +82,7 @@ service cloud.firestore {
                     : (resource.data.pagoAte is timestamp && !('ultimoCodigo' in resource.data));
       return signedIn() && uid() == userId
              && resource.data.bloqueado == false
-             && changed().hasOnly(['pagoAte', 'plano', 'ultimoCodigo', 'pagouDeVerdade'])
+             && changed().hasOnly(['pagoAte', 'plano', 'ultimoCodigo', 'pagouDeVerdade', 'acessoPago'])
              && codigoId is string && codigoId.size() == 14
              && codigo.usadoPor == null
              && codigo.expiraEm is timestamp && codigo.expiraEm > request.time
@@ -87,11 +91,8 @@ service cloud.firestore {
              && request.resource.data.pagoAte > request.time
              && request.resource.data.pagoAte <= base + duration.value(codigo.dias, 'd') + duration.value(1, 'h')
              && request.resource.data.get('pagouDeVerdade', false) == jaPagou
-             && ((jaPagou && ((request.resource.data.plano == resource.data.plano
-                               && request.resource.data.plano in ['mensal', 'anual'])
-                              || (!(resource.data.plano in ['mensal', 'anual'])
-                                  && request.resource.data.plano == 'mensal')))
-                 || (!jaPagou && request.resource.data.plano == 'codigo'));
+             && request.resource.data.get('acessoPago', false) == false
+             && request.resource.data.plano == 'codigo';
     }
 
     // Assinatura de cada pessoa. Ela cria o próprio cadastro inicial com
@@ -101,7 +102,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if signedIn()
                     && uid() == userId
-                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'pagouDeVerdade'])
+                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'pagouDeVerdade', 'acessoPago'])
                     && request.resource.data.nome is string
                     && request.resource.data.nome.size() <= 120
                     && request.resource.data.email == request.auth.token.email
@@ -111,12 +112,13 @@ service cloud.firestore {
                     && request.resource.data.testeAte <= request.time + duration.value(7, 'd') + duration.value(1, 'h')
                     && request.resource.data.pagoAte == null
                     && request.resource.data.get('pagouDeVerdade', false) == false
+                    && request.resource.data.get('acessoPago', false) == false
                     && request.resource.data.bloqueado == false
                     && ((isAdmin() && request.resource.data.plano == 'admin')
                         || (!isAdmin() && request.resource.data.plano == 'teste'));
       allow update: if (
                       isAdmin()
-                      && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'ultimoCodigo', 'pagouDeVerdade'])
+                      && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'bloqueado', 'plano', 'ultimoCodigo', 'pagouDeVerdade', 'acessoPago'])
                       && request.resource.data.nome == resource.data.nome
                       && request.resource.data.email == resource.data.email
                       && request.resource.data.criadoEm == resource.data.criadoEm
@@ -124,8 +126,15 @@ service cloud.firestore {
                       && request.resource.data.get('ultimoCodigo', '') == resource.data.get('ultimoCodigo', '')
                       && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
                       && request.resource.data.get('pagouDeVerdade', false) is bool
+                      && request.resource.data.get('acessoPago', false) is bool
                       && request.resource.data.bloqueado is bool
                       && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin', 'codigo', 'cortesia']
+                      // Coerência: acesso atual pago só existe com
+                      // pagamento real por trás e plano mensal/anual.
+                      // Cortesia e código sempre com acessoPago false.
+                      && (request.resource.data.get('acessoPago', false) == false
+                          || (request.resource.data.get('pagouDeVerdade', false) == true
+                              && request.resource.data.plano in ['mensal', 'anual']))
                     ) || resgateCodigoValido(userId);
       allow delete: if isAdmin();
     }

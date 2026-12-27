@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Plus, Trash2, LogOut, Users, Copy, Check, BookOpen, Pencil, Settings, Download, UserMinus, Eye, X, Wallet, Upload, MessageCircleQuestion, ShieldCheck } from "lucide-react";
 import HelpDialog from "./HelpDialog";
 import { PlanoAtual } from "./AssinaturaBanner";
+import { SobreApp } from "./SobreApp";
 import { PinSettings } from "./PinGate";
 import { signOutUser } from "../firebase";
 import { ehAdmin } from "../lib/assinatura";
@@ -514,6 +515,7 @@ export default function CadernosBar({
               admin={Boolean(assinatura?.admin)}
               onMudou={onPinMudou}
             />
+            <SobreApp />
           </div>
         </Dialog>
       )}

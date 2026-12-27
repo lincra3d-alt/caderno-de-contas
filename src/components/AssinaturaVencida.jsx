@@ -4,6 +4,7 @@ import { signOutUser } from "../firebase";
 import { EMAIL_SUPORTE, formatarData } from "../lib/assinatura";
 import { globalStyle, theme } from "../lib/theme";
 import PlanosPagamento, { SuporteAssinatura } from "./PlanosPagamento";
+import { VersaoRodape } from "./SobreApp";
 
 export default function AssinaturaVencida({ user, assinante, status, error }) {
   const bloqueado = status === "bloqueado";
@@ -60,6 +61,9 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
               <LogOut size={16} /> Sair
             </button>
           </div>
+          <p style={{ color: "var(--ink-faint)", fontSize: 12, margin: "18px 0 0" }}>
+            <VersaoRodape />
+          </p>
         </section>
       </main>
     </div>

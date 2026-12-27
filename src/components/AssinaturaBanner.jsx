@@ -9,6 +9,7 @@ import {
   diasRestantesTeste,
   formatarData,
   origemLiberacao,
+  pagouDeVerdade,
 } from "../lib/assinatura";
 import { formatBRL } from "../lib/theme";
 import PlanosPagamento from "./PlanosPagamento";
@@ -170,7 +171,9 @@ export function PlanoAtual({ user, assinante, status, admin }) {
     detalhe = `Acesso liberado até ${formatarData(assinante?.pagoAte)}.`;
   } else if (status === "liberado") {
     titulo = origemLiberacao(assinante) === "cortesia" ? "Acesso liberado por cortesia" : "Acesso liberado";
-    detalhe = `Liberado até ${formatarData(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês e o anual de ${formatBRL(PRECO_ANUAL)} é liberado após o primeiro mês pago.`;
+    detalhe = pagouDeVerdade(assinante)
+      ? `Liberado até ${formatarData(assinante?.pagoAte)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}/mês ou o anual de ${formatBRL(PRECO_ANUAL)}, que já está desbloqueado para você.`
+      : `Liberado até ${formatarData(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês e o anual de ${formatBRL(PRECO_ANUAL)} é liberado após o primeiro mês pago.`;
   } else if (status === "teste") {
     titulo = "Teste grátis";
     detalhe = dias
