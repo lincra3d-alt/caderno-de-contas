@@ -23,6 +23,17 @@ Estado conhecido em 27/12/2026:
   acesso de quem usa o site atual. A cópia da v1 fica guardada como
   caminho de volta. Com a v2 valendo, liberar pelo painel e resgatar
   código na prévia já podem ser testados.
+- A **liberação de cortesia** do painel (liberar dias sem pagamento,
+  fora da receita e sem desbloquear o anual, para a conta pessoal do
+  Junior e para presentear) grava o plano `cortesia`, que a v2 ainda
+  não conhece. Antes de testar a cortesia na prévia, publicar as
+  **regras de transição v3**: é a v2 com uma linha a mais na lista de
+  planos do update do administrador, conforme
+  `REGRAS-TRANSICAO-V3-CORTESIA.md`. Guardar cópia da v2, revisar a v3
+  comparando com a v2 e, depois de publicar, conferir o site atual
+  abrindo o caderno e salvando um lançamento. As regras completas já
+  incluem o plano `cortesia` e continuam entrando só junto com o
+  site novo.
 - As **regras completas** (`firestore.rules` da branch) ainda **não**
   foram publicadas. São elas que exigem assinatura válida para acessar
   os dados e que fazem o link público de parcelas expirar de verdade
@@ -76,9 +87,13 @@ regras completas entram logo em seguida fechando o acesso no banco.
       cadastrar/confirmar o **PIN de administrador** e abrir o painel
       em `/admin`. Conferir que a linha da administradora aparece como
       "Administrador", fora dos totais e da receita.
-- [ ] **Liberar a conta pessoal do Junior com +365 dias pelo painel.**
-      Ela nasceu em teste em 26/12/2026 e, sem liberação, cai na tela
-      de acesso vencido no próprio caderno quando o teste acabar.
+- [ ] **Liberar a conta pessoal do Junior com Cortesia +365 pelo
+      painel.** Ela nasceu em teste em 26/12/2026 e, sem liberação,
+      cai na tela de acesso vencido no próprio caderno quando o teste
+      acabar. Tem que ser cortesia, não os botões +30/+365 de
+      pagamento: cortesia não gera receita que não existe, não conta
+      como pagante e não desbloqueia o anual. A mesma cortesia serve
+      para presentear quem o Junior quiser.
 - [ ] Limpar os cadastros de teste do banco real (conta de teste
       gameview e qualquer código de liberação gerado só para teste),
       para o painel não contar teste como cliente. Não apagar

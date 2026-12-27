@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
+import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, Gift, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
 import { collection, deleteDoc, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, baseLiberacao, formatarData, paraData, statusAssinatura } from "../lib/assinatura";
+import { PRECO_ANUAL, PRECO_MENSAL, assinanteEhAdmin, baseLiberacao, dadosCortesia, formatarData, origemLiberacao, paraData, statusAssinatura } from "../lib/assinatura";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
 import { criarCodigo, statusCodigo } from "../lib/codigos";
 
@@ -10,7 +10,9 @@ const STATUS = {
   admin: { label: "Administrador", cor: "#fff", fundo: "var(--ink)" },
   teste: { label: "Em teste", cor: "var(--teal)", fundo: "var(--teal-soft)" },
   pagante: { label: "Pagante", cor: "var(--income)", fundo: "var(--income-soft)" },
-  liberado: { label: "Liberado por código", cor: "var(--teal)", fundo: "var(--teal-soft)" },
+  liberado: { label: "Liberado sem pagamento", cor: "var(--teal)", fundo: "var(--teal-soft)" },
+  liberadoCodigo: { label: "Liberado por código", cor: "var(--teal)", fundo: "var(--teal-soft)" },
+  liberadoCortesia: { label: "Liberado por cortesia", cor: "var(--teal)", fundo: "var(--teal-soft)" },
   vencido: { label: "Vencido", cor: "var(--expense)", fundo: "var(--expense-soft)" },
   bloqueado: { label: "Bloqueado", cor: "#fff", fundo: "var(--expense)" },
 };
@@ -101,13 +103,17 @@ export default function AdminAssinantes() {
   );
 
   const totais = useMemo(() => {
-    const contagem = { teste: 0, pagante: 0, liberado: 0, vencido: 0, bloqueado: 0 };
+    const contagem = { teste: 0, pagante: 0, liberado: 0, liberadoCodigo: 0, liberadoCortesia: 0, vencido: 0, bloqueado: 0 };
     let receitaMensalEstimada = 0;
     assinantes.forEach((a) => {
       if (assinanteEhAdmin(a)) return;
       const status = statusAssinatura(a);
       if (contagem[status] !== undefined) contagem[status] += 1;
-      // Só pagamento real entra na receita: liberado por código não conta.
+      if (status === "liberado") {
+        if (origemLiberacao(a) === "cortesia") contagem.liberadoCortesia += 1;
+        else contagem.liberadoCodigo += 1;
+      }
+      // Só pagamento real entra na receita: código e cortesia não contam.
       if (status === "pagante") {
         receitaMensalEstimada += a.plano === "anual" ? PRECO_ANUAL / 12 : PRECO_MENSAL;
       }
@@ -140,6 +146,29 @@ export default function AdminAssinantes() {
     }
   }
 
+  async function liberarCortesia(assinante, dias) {
+    if (assinanteEhAdmin(assinante)) return;
+    const nome = assinante.nome || assinante.email || "esta conta";
+    if (!window.confirm(`Liberar cortesia de ${dias} dias para ${nome}? Não é pagamento: não entra na receita, não conta como pagante e não desbloqueia o anual.`)) return;
+    setSalvando(assinante.id);
+    setErro(null);
+    try {
+      // Cortesia soma a partir da mesma base do pagamento, mas não
+      // marca pagouDeVerdade: quem nunca pagou fica liberado sem
+      // pagamento (plano "cortesia") e quem já pagou continua pagante.
+      const dados = dadosCortesia(assinante, dias);
+      await updateDoc(doc(db, "assinantes", assinante.id), {
+        ...dados,
+        pagoAte: Timestamp.fromDate(dados.pagoAte),
+      });
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível liberar a cortesia. Confira as regras do Firestore.");
+    } finally {
+      setSalvando(null);
+    }
+  }
+
   async function alternarBloqueio(assinante) {
     if (assinanteEhAdmin(assinante)) return;
     setSalvando(assinante.id);
@@ -157,7 +186,8 @@ export default function AdminAssinantes() {
   const cards = [
     { label: "Em teste", valor: totais.teste, Icon: Users },
     { label: "Pagantes", valor: totais.pagante, Icon: CheckCircle2 },
-    { label: "Liberados por código", valor: totais.liberado, Icon: KeyRound },
+    { label: "Liberados por código", valor: totais.liberadoCodigo, Icon: KeyRound },
+    { label: "Liberados por cortesia", valor: totais.liberadoCortesia, Icon: Gift },
     { label: "Vencidos", valor: totais.vencido, Icon: Ban },
     { label: "Receita mensal estimada", valor: formatBRL(totais.receitaMensalEstimada), Icon: Wallet },
   ];
@@ -197,6 +227,9 @@ export default function AdminAssinantes() {
             <div>
               <h2 style={{ fontSize: 18, margin: 0 }}>Assinantes</h2>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{totalClientes} cliente(s) cadastrado(s)</div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3, lineHeight: 1.55 }}>
+                Os botões +30 e +365 dias confirmam pagamento e entram na receita. Cortesia libera sem pagamento, fora da receita e sem desbloquear o anual.
+              </div>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 280px", maxWidth: 420 }}>
               <Search size={17} color="var(--ink-faint)" />
@@ -227,7 +260,9 @@ export default function AdminAssinantes() {
                   {ordenados.map((a) => {
                     const admin = assinanteEhAdmin(a);
                     const status = admin ? "admin" : statusAssinatura(a);
-                    const visual = STATUS[status] || STATUS.vencido;
+                    const visual = status === "liberado"
+                      ? (origemLiberacao(a) === "cortesia" ? STATUS.liberadoCortesia : STATUS.liberadoCodigo)
+                      : (STATUS[status] || STATUS.vencido);
                     const ocupado = salvando === a.id;
                     return (
                       <tr key={a.id} style={{ borderBottom: "1px solid var(--line)" }}>
@@ -238,7 +273,7 @@ export default function AdminAssinantes() {
                         <td style={{ padding: "13px 8px" }}>{formatarData(a.criadoEm)}</td>
                         <td style={{ padding: "13px 8px" }}>{admin ? "—" : formatarData(a.testeAte)}</td>
                         <td style={{ padding: "13px 8px", fontWeight: 700 }}>{admin ? "—" : formatarData(a.pagoAte)}</td>
-                        <td style={{ padding: "13px 8px", textTransform: admin ? "none" : "capitalize" }}>{admin ? "Administrador" : a.plano === "codigo" ? "Código" : a.plano || "teste"}</td>
+                        <td style={{ padding: "13px 8px", textTransform: admin ? "none" : "capitalize" }}>{admin ? "Administrador" : a.plano === "codigo" ? "Código" : a.plano === "cortesia" ? "Cortesia" : a.plano || "teste"}</td>
                         <td style={{ padding: "13px 8px" }}>
                           <span style={{ display: "inline-flex", borderRadius: 999, padding: "4px 9px", fontWeight: 700, color: visual.cor, background: visual.fundo }}>{visual.label}</span>
                         </td>
@@ -252,6 +287,12 @@ export default function AdminAssinantes() {
                             </button>
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberar(a, 365)}>
                               <CalendarPlus size={15} /> +365 dias
+                            </button>
+                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberarCortesia(a, 30)} title="Liberar 30 dias de cortesia, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
+                              <Gift size={15} /> Cortesia +30
+                            </button>
+                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberarCortesia(a, 365)} title="Liberar 365 dias de cortesia, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
+                              <Gift size={15} /> Cortesia +365
                             </button>
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => alternarBloqueio(a)} style={{ color: a.bloqueado ? "var(--income)" : "var(--expense)" }}>
                               {a.bloqueado ? <Unlock size={15} /> : <Ban size={15} />} {a.bloqueado ? "Desbloquear" : "Bloquear"}

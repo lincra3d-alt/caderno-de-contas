@@ -8,13 +8,14 @@ import {
   diasRestantesPlano,
   diasRestantesTeste,
   formatarData,
+  origemLiberacao,
 } from "../lib/assinatura";
 import { formatBRL } from "../lib/theme";
 import PlanosPagamento from "./PlanosPagamento";
 
 // Modal de planos: escolha clicável, pagamento com valor travado no
 // plano escolhido, campo de código de liberação e suporte. Quem está
-// em teste, liberado por código ou perto da renovação chega aqui pelo
+// em teste, liberado sem pagamento (código ou cortesia) ou perto da renovação chega aqui pelo
 // banner ou pelas configurações, sem precisar vencer para ver o código.
 function PlanosDialog({ user, assinante, onClose, renovacao = false, abrirNoCodigo = false }) {
   useEffect(() => {
@@ -49,7 +50,7 @@ function PlanosDialog({ user, assinante, onClose, renovacao = false, abrirNoCodi
 
 // Aviso no topo do caderno em três momentos: enquanto a pessoa está no
 // teste grátis; para quem já paga, quando faltam até 7 dias para o
-// plano vencer (renovação); e para quem está liberado só por código,
+// plano vencer (renovação); e para quem está liberado sem pagamento, por código ou cortesia,
 // na última semana, com texto neutro de acesso liberado até a data,
 // sem chamar de plano pago. Discreto no começo e mais visível nos
 // últimos 2 dias. Some quando a pessoa paga/renova e nunca aparece
@@ -61,14 +62,14 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
   if (admin) return null;
 
   const renovacao = status === "pagante";
-  const liberadoCodigo = status === "liberado";
-  if (status !== "teste" && !renovacao && !liberadoCodigo) return null;
+  const liberadoSemPagamento = status === "liberado";
+  if (status !== "teste" && !renovacao && !liberadoSemPagamento) return null;
 
   const dias = status === "teste" ? diasRestantesTeste(assinante) : diasRestantesPlano(assinante);
   if (!dias) return null;
-  // Quem paga ou está por código só é avisado na última semana; antes
+  // Quem paga ou está liberado sem pagamento só é avisado na última semana; antes
   // disso, silêncio.
-  if ((renovacao || liberadoCodigo) && dias > DIAS_AVISO_RENOVACAO) return null;
+  if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return null;
 
   const urgente = dias <= 2;
   const nomePlano = assinante?.plano === "anual" ? "anual" : "mensal";
@@ -76,7 +77,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
     ? dias === 1
       ? `Seu plano ${nomePlano} vence em 1 dia`
       : `Seu plano ${nomePlano} vence em ${dias} dias`
-    : liberadoCodigo
+    : liberadoSemPagamento
       ? `Seu acesso está liberado até ${formatarData(assinante.pagoAte)}`
       : dias === 1
         ? "Você está no teste grátis, falta 1 dia"
@@ -85,7 +86,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
     ? urgente
       ? `Seu acesso termina em ${formatarData(assinante.pagoAte)}. Renove para não perder o acesso.`
       : `Vence em ${formatarData(assinante.pagoAte)}. Renove antes para continuar sem interrupção.`
-    : liberadoCodigo
+    : liberadoSemPagamento
       ? urgente
         ? `Falta${dias === 1 ? "" : "m"} ${dias} dia${dias === 1 ? "" : "s"}. Escolha um plano para continuar depois dessa data.`
         : `Faltam ${dias} dias. Depois dessa data, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`
@@ -112,7 +113,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
       >
         {urgente ? (
           <CalendarClock size={20} color="var(--expense)" style={{ flexShrink: 0 }} />
-        ) : renovacao || liberadoCodigo ? (
+        ) : renovacao || liberadoSemPagamento ? (
           <CalendarClock size={18} color="var(--teal)" style={{ flexShrink: 0 }} />
         ) : (
           <Sparkles size={18} color="var(--teal)" style={{ flexShrink: 0 }} />
@@ -168,7 +169,7 @@ export function PlanoAtual({ user, assinante, status, admin }) {
     titulo = assinante?.plano === "anual" ? "Plano anual" : "Plano mensal";
     detalhe = `Acesso liberado até ${formatarData(assinante?.pagoAte)}.`;
   } else if (status === "liberado") {
-    titulo = "Acesso liberado";
+    titulo = origemLiberacao(assinante) === "cortesia" ? "Acesso liberado por cortesia" : "Acesso liberado";
     detalhe = `Liberado até ${formatarData(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês e o anual de ${formatBRL(PRECO_ANUAL)} é liberado após o primeiro mês pago.`;
   } else if (status === "teste") {
     titulo = "Teste grátis";

@@ -125,7 +125,7 @@ service cloud.firestore {
                       && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
                       && request.resource.data.get('pagouDeVerdade', false) is bool
                       && request.resource.data.bloqueado is bool
-                      && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin', 'codigo']
+                      && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin', 'codigo', 'cortesia']
                     ) || resgateCodigoValido(userId);
       allow delete: if isAdmin();
     }

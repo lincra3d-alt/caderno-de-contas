@@ -51,8 +51,38 @@ export function pagouDeVerdade(assinante) {
   return Boolean(assinante.pagoAte && !assinante.ultimoCodigo);
 }
 
-// Base para somar dias de uma liberação (pagamento confirmado no painel
-// ou resgate de código): a maior data entre agora, o pagoAte vigente e o
+// Origem da liberação vigente de quem não pagou de verdade: código de
+// emergência resgatado pela pessoa (plano "codigo") ou cortesia dada
+// pelo administrador no painel (plano "cortesia", para a conta pessoal
+// do dono e para presentear). As duas são o mesmo estado "liberado":
+// fora dos pagantes, fora da receita e sem desbloquear o anual. O plano
+// guarda a origem da última liberação para o painel não confundir uma
+// com a outra.
+export function origemLiberacao(assinante) {
+  if (assinante?.plano === "cortesia") return "cortesia";
+  if (assinante?.plano === "codigo") return "codigo";
+  return null;
+}
+
+// Dados que a cortesia do painel grava no assinante. Soma os dias a
+// partir da base (teste ou acesso vigente não se perdem) e preserva o
+// pagamento real de quem já pagou: essa pessoa continua pagante, com o
+// plano mensal/anual que tinha. Quem nunca pagou fica liberado sem
+// pagamento, com plano "cortesia": não vira pagante, não entra na
+// receita e não desbloqueia o anual. Não inventa ultimoCodigo.
+export function dadosCortesia(assinante, dias, agora = new Date()) {
+  const jaPagou = pagouDeVerdade(assinante);
+  const base = baseLiberacao(assinante, agora);
+  return {
+    pagoAte: new Date(base.getTime() + dias * 24 * 60 * 60 * 1000),
+    plano: jaPagou ? (assinante?.plano === "anual" ? "anual" : "mensal") : "cortesia",
+    pagouDeVerdade: jaPagou,
+    bloqueado: false,
+  };
+}
+
+// Base para somar dias de uma liberação (pagamento confirmado no painel,
+// cortesia ou resgate de código): a maior data entre agora, o pagoAte vigente e o
 // fim do teste vigente. Assim, quem paga ou resgata código durante o
 // teste não perde os dias de teste que ainda restavam, e quem renova
 // antes do vencimento não perde os dias já pagos/liberados.
