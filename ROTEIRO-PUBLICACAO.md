@@ -23,23 +23,40 @@ Estado conhecido em 27/12/2026:
   acesso de quem usa o site atual. A cópia da v1 fica guardada como
   caminho de volta. Com a v2 valendo, liberar pelo painel e resgatar
   código na prévia já podem ser testados.
-- A **liberação de cortesia** do painel (liberar dias sem pagamento,
-  fora da receita, para a conta pessoal do Junior e para presentear)
-  e a separação entre "já pagou alguma vez" (`pagouDeVerdade`,
-  desbloqueia o anual) e "o acesso atual é pago" (`acessoPago`,
-  conta como pagante e na receita) gravam o plano `cortesia` e o
-  campo `acessoPago`, que a v2 ainda não conhece. Cortesia e código
-  nunca contam como receita, nem para quem já pagou um dia, e quem
-  já pagou mantém o anual desbloqueado. Antes de testar cortesia,
-  liberação pelo painel e resgate de código na prévia nova, publicar
-  as **regras de transição v3**, separadas e completas: é a v2 com
-  todos os ajustes de uma vez (plano `cortesia` e campo
-  `acessoPago`), conforme `REGRAS-TRANSICAO-V3-CORTESIA.md`, com o
-  trecho exato de cada linha alterada. Guardar cópia da v2, revisar
-  a v3 comparando com a v2 e, depois de publicar, conferir o site
-  atual abrindo o caderno e salvando um lançamento. As regras
-  completas já incluem o plano `cortesia` e o campo `acessoPago` e
-  continuam entrando só junto com o site novo.
+- A **liberação de cortesia** do painel (liberar sem pagamento, fora
+  da receita, para a conta pessoal do Junior e para presentear) é só
+  personalizada, em minutos, horas, dias ou meses, sem atalhos. O
+  **trecho pago** (`trechoPagoAte`) é separado do presente: cortesia
+  e código somam no fim do acesso total sem apagar o trecho pago,
+  então quem tem plano pago em dia continua pagante e na receita até
+  o trecho pago acabar, e o presente fica depois dele. Quando só
+  resta presente, a pessoa sai da receita. Não é mais preciso evitar
+  cortesia ou código em cliente pagante em dia. "Já pagou alguma vez"
+  (`pagouDeVerdade`) continua governando o desbloqueio do anual.
+- O **histórico de assinatura** por pessoa (cadastro, pagamento,
+  cortesia, código gerado e resgatado, bloqueio, desbloqueio e
+  exclusão da assinatura) fica na coleção `historicoAssinatura`, fora
+  do documento do assinante, e aparece no botão Histórico do painel.
+  Só o administrador lê, ninguém edita nem apaga pelo app. Eventos
+  anteriores à ativação desta função não existem.
+- Toda ação do painel que grava algo abre **modal de confirmação**
+  com a informação da ação antes de gravar, e excluir qualquer coisa
+  no caderno também pede confirmação em modal.
+- Com o app aberto, o acesso **fecha na hora do vencimento** (teste,
+  plano, cortesia curta ou código), sem esperar a tela atualizar.
+- Cortesia, trecho pago, histórico e as liberações novas gravam
+  campos que a v2 ainda não conhece (`trechoPagoAte`,
+  `origemPresente`, plano `cortesia`, `acessoPago` e a coleção de
+  histórico). Antes de testar cortesia, liberação pelo painel,
+  resgate de código e histórico na prévia nova, publicar as
+  **regras de transição v3 regeneradas**, separadas e completas: é a
+  v2 com todos os ajustes de uma vez, conforme
+  `REGRAS-TRANSICAO-V3-CORTESIA.md` e o arquivo completo
+  `firestore-transicao-v3.rules.txt` entregue ao Junior. Guardar
+  cópia da v2, revisar a v3 comparando com a v2 e, depois de
+  publicar, conferir o site atual abrindo o caderno e salvando um
+  lançamento. As regras completas já incluem tudo isso e continuam
+  entrando só junto com o site novo.
 - As **regras completas** (`firestore.rules` da branch) ainda **não**
   foram publicadas. São elas que exigem assinatura válida para acessar
   os dados e que fazem o link público de parcelas expirar de verdade
@@ -102,8 +119,8 @@ regras completas entram logo em seguida fechando o acesso no banco.
       gera receita que não existe e não conta como pagante. A
       cortesia do painel é só personalizada, em minutos, horas, dias
       ou meses, sem atalhos, e serve para presentear quem o Junior
-      quiser, inclusive quem já pagou um dia, sem o período
-      presenteado entrar na receita.
+      quiser, inclusive quem tem plano pago em dia: o presente soma
+      depois do trecho pago e não tira a pessoa da receita.
 - [ ] Limpar os cadastros de teste do banco real (conta de teste
       gameview e qualquer código de liberação gerado só para teste),
       para o painel não contar teste como cliente. Não apagar

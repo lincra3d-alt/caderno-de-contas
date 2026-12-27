@@ -6,9 +6,11 @@ import { formatBRL, formatDateShort } from "../lib/theme";
 import { parseValorBR } from "../lib/quickParse";
 import { saldosDasContas, docDoBanco, hojeISO } from "../lib/saldoContas";
 import BancoLogo from "./BancoLogo";
+import { useConfirmacao } from "./ConfirmDialog";
 
 // Saldo de cada conta e o total delas. Cofrinhos ficam à parte, fora do total.
 export default function SaldoContasDialog({ householdId, user, debts, entries, onClose }) {
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [editando, setEditando] = useState(null); // { key, valor, data }
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
@@ -48,7 +50,8 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
   }
 
   async function apagarTransf(t) {
-    if (!window.confirm(`Apagar a transferência de ${formatBRL(t.valor)} de ${nomeConta(t.de)} para ${nomeConta(t.para)}?`)) return;
+    const ok = await confirmar({ titulo: "Apagar transferência", mensagem: `Você está apagando a transferência de ${formatBRL(t.valor)} de ${nomeConta(t.de)} para ${nomeConta(t.para)}. Os saldos das duas contas voltam a ficar como estavam antes dela. Não dá para desfazer.`, textoConfirmar: "Apagar", perigo: true });
+    if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", t.id));
   }
   const s = saldosDasContas(debts, entries);
@@ -295,6 +298,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
           </div>
         </div>
       </div>
+      {elementoConfirmacao}
     </div>
   );
 }

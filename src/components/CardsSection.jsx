@@ -8,6 +8,7 @@ import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { bancoDoCartao, infoBanco, detectarBanco, bancosEmUso } from "../lib/bancos";
 import PagarDialog from "./PagarDialog";
 import { contaDoLimite } from "../lib/limite";
+import { useConfirmacao } from "./ConfirmDialog";
 
 // A coleção no banco continua se chamando "dividas" para aproveitar as regras
 // que já estão publicadas e não perder nada que já foi cadastrado.
@@ -24,6 +25,7 @@ export function faturaDoLancamento(entry) {
 }
 
 export default function CardsSection({ householdId, user, cards, entries, selectedMonth, onSelectEntry, bancoFiltro = null, titulo = "Meus cartões", mostrarLegado = true }) {
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [showForm, setShowForm] = useState(false);
   const [nome, setNome] = useState("");
   const [bancoTexto, setBancoTexto] = useState("");
@@ -106,16 +108,14 @@ export default function CardsSection({ householdId, user, cards, entries, select
   }
 
   async function handleDeleteCard(card) {
-    const ok = window.confirm(
-      `Excluir o cartão "${card.nome}"?\n\nOs lançamentos que você fez nele continuam no extrato, só deixam de ficar ligados a este cartão.`
-    );
+    const ok = await confirmar({ titulo: "Excluir cartão", mensagem: `Você está excluindo o cartão "${card.nome}". Os lançamentos que você fez nele continuam no extrato, só deixam de ficar ligados a este cartão. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", card.id));
     setOpenId(null);
   }
 
   async function handleDeleteLegado(item) {
-    const ok = window.confirm(`Excluir "${item.desc}" da lista de contas a quitar?`);
+    const ok = await confirmar({ titulo: "Excluir conta a quitar", mensagem: `Você está excluindo "${item.desc}" da lista de contas a quitar. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", item.id));
   }
@@ -477,6 +477,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
           })}
         </div>
       )}
+      {elementoConfirmacao}
     </div>
   );
 }

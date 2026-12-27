@@ -7,6 +7,10 @@ import {
   PRECO_MENSAL,
   diasRestantesPlano,
   diasRestantesTeste,
+  diasRestantesTrechoPago,
+  origemPresente,
+  temPresenteAposPago,
+  trechoPagoAte,
   formatarData,
   formatarDataHora,
   formatarTerminoAcesso,
@@ -69,7 +73,13 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
   const liberadoSemPagamento = status === "liberado";
   if (status !== "teste" && !renovacao && !liberadoSemPagamento) return null;
 
-  const dias = status === "teste" ? diasRestantesTeste(assinante) : diasRestantesPlano(assinante);
+  // Renovação é governada pelo trecho pago, mesmo com presente
+  // depois dele. Liberado sem pagamento olha o acesso total.
+  const dias = status === "teste"
+    ? diasRestantesTeste(assinante)
+    : renovacao
+      ? diasRestantesTrechoPago(assinante)
+      : diasRestantesPlano(assinante);
   if (!dias) return null;
   // Quem paga ou está liberado sem pagamento só é avisado na última semana; antes
   // disso, silêncio.
@@ -90,10 +100,13 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
       : dias === 1
         ? "Você está no teste grátis, falta 1 dia"
         : `Você está no teste grátis, faltam ${dias} dias`;
+  const presenteDepois = renovacao && temPresenteAposPago(assinante);
   const detalhe = renovacao
-    ? urgente
-      ? `Seu acesso termina em ${formatarTerminoAcesso(assinante.pagoAte)}. Renove para não perder o acesso.`
-      : `Vence em ${formatarData(assinante.pagoAte)}. Renove antes para continuar sem interrupção.`
+    ? presenteDepois
+      ? `Seu trecho pago vence em ${formatarData(trechoPagoAte(assinante))}. Depois, seu acesso continua liberado até ${formatarTerminoAcesso(assinante.pagoAte)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}. Renove para continuar como pagante sem interrupção.`
+      : urgente
+        ? `Seu acesso termina em ${formatarTerminoAcesso(assinante.pagoAte)}. Renove para não perder o acesso.`
+        : `Vence em ${formatarData(assinante.pagoAte)}. Renove antes para continuar sem interrupção.`
     : liberadoSemPagamento
       ? menosDeUmDia
         ? `Termina em ${formatarDataHora(assinante.pagoAte)}. Escolha um plano para continuar depois desse horário.`
@@ -177,7 +190,9 @@ export function PlanoAtual({ user, assinante, status, admin }) {
     detalhe = "Acesso total ao Caderno de Contas, sem cobrança.";
   } else if (status === "pagante") {
     titulo = assinante?.plano === "anual" ? "Plano anual" : "Plano mensal";
-    detalhe = `Acesso liberado até ${formatarData(assinante?.pagoAte)}.`;
+    detalhe = temPresenteAposPago(assinante)
+      ? `Trecho pago até ${formatarData(trechoPagoAte(assinante))}. Depois, acesso liberado até ${formatarTerminoAcesso(assinante?.pagoAte)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}.`
+      : `Acesso liberado até ${formatarData(assinante?.pagoAte)}.`;
   } else if (status === "liberado") {
     titulo = origemLiberacao(assinante) === "cortesia" ? "Acesso liberado por cortesia" : "Acesso liberado";
     detalhe = pagouDeVerdade(assinante)

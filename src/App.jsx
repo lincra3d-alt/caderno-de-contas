@@ -34,6 +34,7 @@ import { useAssinatura } from "./hooks/useAssinatura";
 import { usePin } from "./hooks/usePin";
 import PinGate, { PinBanner } from "./components/PinGate";
 import AssinaturaBanner from "./components/AssinaturaBanner";
+import { useConfirmacao } from "./components/ConfirmDialog";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
 import { theme, cardShadow, globalStyle, formatBRL, formatDateShort, monthKey, monthLabel, monthLabelLong, addMonths } from "./lib/theme";
@@ -199,6 +200,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [devoAberto, setDevoAberto] = useState(false);
   const [saldoAberto, setSaldoAberto] = useState(false);
   const [faturaPagar, setFaturaPagar] = useState(null); // { cartao, mes, abertas, total }
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
 
   function trocarAba(key) {
     setAba(key);
@@ -910,11 +912,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const ligados = entries.filter((e) => e.divisaoId === entry.divisaoId && e.type === "receita");
     const mesmaPessoa = (a, b) => normalizar(a || "") === normalizar(b || "");
     const removidos = ligados.filter((l) => !pessoas.some((p) => mesmaPessoa(p.nome, l.devedor)));
-    if (
-      removidos.some((l) => (l.status || "pago") === "pago") &&
-      !window.confirm("Alguma parte que já foi recebida vai sair da divisão e ser apagada. Continuar?")
-    ) {
-      return false;
+    if (removidos.some((l) => (l.status || "pago") === "pago")) {
+      const ok = await confirmar({ titulo: "Apagar parte já recebida", mensagem: "Você está tirando da divisão uma parte que já foi recebida. Esse lançamento a receber vai ser apagado. Não dá para desfazer.", textoConfirmar: "Apagar", perigo: true });
+      if (!ok) return false;
     }
     const nomeDoDono = (item) => pessoas.find((p) => p.id === item.dono)?.nome || "";
     const itensDele = (p) =>
@@ -1115,9 +1115,24 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     trocarAba("lancar");
   }
 
-  async function handleDelete(id, escopo = "este") {
+  // Excluir lançamento sempre pede confirmação em modal. O detalhe do
+  // lançamento já confirma inline com o alcance da exclusão, então
+  // chama com jaConfirmado para não perguntar duas vezes. A lixeira
+  // da lista chama sem confirmar e o modal aparece aqui.
+  async function handleDelete(id, escopo = "este", jaConfirmado = false) {
     if (!householdId) return;
     const alvo = entries.find((e) => e.id === id);
+    if (!jaConfirmado) {
+      const ok = await confirmar({
+        titulo: "Excluir lançamento",
+        mensagem: alvo
+          ? `Você está excluindo "${alvo.desc}" de ${formatBRL(alvo.amount)}. Esse lançamento vai sair do extrato. Não dá para desfazer.`
+          : "Você está excluindo este lançamento. Ele vai sair do extrato. Não dá para desfazer.",
+        textoConfirmar: "Excluir",
+        perigo: true,
+      });
+      if (!ok) return;
+    }
     // Apagar um adiantamento marca o mês como "sem adiantamento", senão a
     // sincronização criaria ele de novo.
     if (alvo?.adiantamentoDe) {
@@ -1140,8 +1155,14 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       // Compra dividida: as partes que ainda estão a receber podem sair junto.
       if (alvo?.type === "despesa" && alvo.divisaoId) {
         const partes = entries.filter((e) => e.divisaoId === alvo.divisaoId && e.type === "receita" && (e.status || "pago") === "pendente");
-        if (partes.length && window.confirm(`Essa compra foi dividida. Apagar também o que ${partes.map((e) => e.devedor).join(", ")} ainda ia te pagar (${formatBRL(partes.reduce((s, e) => s + e.amount, 0))})?`)) {
-          alvos = [...alvos, ...partes];
+        if (partes.length) {
+          const okPartes = await confirmar({
+            titulo: "Apagar partes a receber",
+            mensagem: `Essa compra foi dividida. Você também está apagando o que ${partes.map((e) => e.devedor).join(", ")} ainda ia te pagar (${formatBRL(partes.reduce((s, e) => s + e.amount, 0))}). Não dá para desfazer. Se cancelar aqui, só a compra é excluída e as partes a receber continuam.`,
+            textoConfirmar: "Apagar partes também",
+            perigo: true,
+          });
+          if (okPartes) alvos = [...alvos, ...partes];
         }
       }
       await Promise.all(
@@ -1199,9 +1220,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const futuras = entries.filter(
       (e) => e.recurringGroupId === entry.recurringGroupId && e.date >= entry.date
     );
-    const ok = window.confirm(
-      `Encerrar "${entry.desc}" a partir de ${formatDateShort(entry.date)}?\n\n${futuras.length} ${futuras.length === 1 ? "lançamento vai ser apagado" : "lançamentos vão ser apagados"}. O que já passou continua no histórico.`
-    );
+    const ok = await confirmar({
+      titulo: "Encerrar despesa fixa",
+      mensagem: `Você está encerrando "${entry.desc}" a partir de ${formatDateShort(entry.date)}. ${futuras.length} ${futuras.length === 1 ? "lançamento vai ser apagado" : "lançamentos vão ser apagados"}. O que já passou continua no histórico. Não dá para desfazer.`,
+      textoConfirmar: "Encerrar e apagar",
+      perigo: true,
+    });
     if (!ok) return;
     try {
       await Promise.all(
@@ -1580,7 +1604,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             onLeave={async (semConfirmar) => {
               const alvo = sharedHouseholds.find((h) => h.id === sharedOpenId);
               if (!alvo) return;
-              if (!semConfirmar && !window.confirm(`Sair de "${alvo.name}"? Você deixa de ver este caderno. O que já foi puxado continua no seu.`)) return;
+              if (!semConfirmar) {
+                const ok = await confirmar({ titulo: "Sair do caderno compartilhado", mensagem: `Você está saindo de "${alvo.name}". Você deixa de ver este caderno. O que já foi puxado continua no seu.`, textoConfirmar: "Sair do caderno", perigo: true });
+                if (!ok) return;
+              }
               const r = await leaveHousehold(alvo.id);
               if (r.ok) setSharedOpenId(null);
               else window.alert(r.message);
@@ -2515,7 +2542,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           cartoes={cartoes}
           onClose={() => setSelectedEntry(null)}
           onTogglePaid={handleTogglePaid}
-          onDelete={handleDelete}
+          onDelete={(id, escopo) => handleDelete(id, escopo, true)}
           onUpdate={handleUpdate}
           onEndRecurring={handleEndRecurring}
           onExtendRecurring={handleExtendRecurring}
@@ -2527,6 +2554,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           nomesSugeridos={nomesDevedores}
         />
       )}
+      {elementoConfirmacao}
     </div>
   );
 }

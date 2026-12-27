@@ -54,37 +54,72 @@ export function pagouDeVerdade(assinante) {
   return Boolean(assinante.pagoAte && !assinante.ultimoCodigo);
 }
 
-// 2. "O acesso atual é pago" (acessoPago): governa o status pagante,
-//    o contador de pagantes e a receita estimada do painel. Só o
-//    pagamento confirmado pelo painel marca true. Cortesia e código
-//    de emergência marcam false, mesmo para quem já pagou um dia:
-//    o período liberado de graça nunca conta como receita.
-//    Cadastros sem o campo (anteriores a esta separação) são lidos
-//    pela regra antiga, acessoPago inferido de pagouDeVerdade, para
-//    nenhum cadastro mudar de leitura sem ação do administrador ou
-//    resgate. Limite da inferência: um cadastro antigo de quem já
-//    pagou e depois ganhou cortesia ou código continua lido como
-//    pagante até a próxima liberação gravar o campo; é o
-//    comportamento de antes, preservado de propósito.
-export function acessoPago(assinante) {
-  if (!assinante) return false;
-  if (typeof assinante.acessoPago === "boolean") return assinante.acessoPago;
-  return pagouDeVerdade(assinante);
+// 2. Trecho pago versus trecho de presente. O acesso total vai até
+//    pagoAte. Dentro dele, o trecho pago vai até trechoPagoAte: é o
+//    que conta como pagante e na receita. Cortesia e código somam no
+//    fim do acesso total sem apagar o trecho pago: quem tem 300 dias
+//    de anual pagos e ganha 1 dia de cortesia continua pagante e na
+//    receita pelos 300 dias, e o dia extra é presente. Quando o
+//    trecho pago acaba e só resta presente, o status vira liberado e
+//    sai da receita. origemPresente guarda a origem do presente
+//    vigente ("cortesia" ou "codigo"), para o selo e os textos
+//    continuarem certos mesmo com o plano mensal/anual preservado
+//    durante o trecho pago.
+//
+//    Inferência de legado, para nenhum cadastro mudar de leitura sem
+//    ação do administrador ou resgate: sem trechoPagoAte, vale a
+//    regra anterior. acessoPago true (ou, sem o campo, pagouDeVerdade
+//    inferido de pagoAte sem ultimoCodigo) significa trecho pago até
+//    pagoAte; acessoPago false significa sem trecho pago. Limite:
+//    cortesia ou código antigos de quem já pagou, gravados antes
+//    desta separação com acessoPago false, continuam lidos como
+//    liberado mesmo se ainda havia trecho pago por baixo, até a
+//    próxima liberação gravar trechoPagoAte. Toda liberação nova
+//    grava o campo explicitamente, congelando a inferência.
+export function trechoPagoAte(assinante) {
+  if (!assinante) return null;
+  if ("trechoPagoAte" in assinante) return paraData(assinante.trechoPagoAte);
+  const eraPago = typeof assinante.acessoPago === "boolean"
+    ? assinante.acessoPago
+    : pagouDeVerdade(assinante);
+  return eraPago ? paraData(assinante.pagoAte) : null;
 }
 
-// Origem do acesso atual quando ele não é pago: código de emergência
-// resgatado pela pessoa (plano "codigo") ou cortesia dada pelo
-// administrador no painel (plano "cortesia", para a conta pessoal do
-// dono e para presentear). Vale também para quem já pagou um dia: o
-// plano guarda a origem do acesso vigente, não do último pagamento.
-// As duas são o mesmo estado "liberado": fora dos pagantes e fora da
-// receita. O desbloqueio do anual não depende daqui, e sim de
-// pagouDeVerdade.
-export function origemLiberacao(assinante) {
-  if (!assinante || acessoPago(assinante)) return null;
+// "O acesso atual é pago": o trecho pago ainda está vigente. Governa
+// o status pagante, o contador de pagantes e a receita estimada.
+export function acessoPago(assinante, agora = new Date()) {
+  const trecho = trechoPagoAte(assinante);
+  return Boolean(trecho && trecho > agora);
+}
+
+// Origem do presente vigente, quando existe trecho de presente além
+// do trecho pago ou sem trecho pago. Vale também para quem já pagou
+// um dia. Cadastros antigos sem origemPresente: o plano cortesia ou
+// codigo indica a origem, como antes.
+export function origemPresente(assinante) {
+  if (!assinante) return null;
+  if (assinante.origemPresente === "cortesia" || assinante.origemPresente === "codigo") {
+    return assinante.origemPresente;
+  }
   if (assinante.plano === "cortesia") return "cortesia";
   if (assinante.plano === "codigo") return "codigo";
   return null;
+}
+
+// Origem do acesso quando ele já é só presente (status liberado):
+// código de emergência ou cortesia. As duas são o mesmo estado
+// "liberado": fora dos pagantes e fora da receita.
+export function origemLiberacao(assinante, agora = new Date()) {
+  if (!assinante || acessoPago(assinante, agora)) return null;
+  return origemPresente(assinante);
+}
+
+// Existe trecho de presente depois do trecho pago?
+export function temPresenteAposPago(assinante, agora = new Date()) {
+  const total = paraData(assinante?.pagoAte);
+  if (!total || total <= agora) return false;
+  const trecho = trechoPagoAte(assinante);
+  return Boolean(origemPresente(assinante) && (!trecho || total > trecho));
 }
 
 // Cortesia personalizada do painel: o administrador libera quanto
@@ -131,20 +166,26 @@ export function textoDuracaoCortesia(quantidade, unidade) {
 }
 
 // Dados que a cortesia do painel grava no assinante, por duração em
-// minutos. Soma a partir da base (teste ou acesso vigente não se
-// perdem). O acesso atual vira cortesia para todo mundo, inclusive
-// quem já pagou um dia: acessoPago false e plano "cortesia", fora
-// dos pagantes e da receita. pagouDeVerdade é preservado, então quem
-// já pagou mantém o anual desbloqueado e quem nunca pagou continua
-// sem desbloquear. Não inventa ultimoCodigo. Os campos gravados são
-// os mesmos de antes, então as regras não mudam com a duração.
+// minutos. Soma no fim do acesso total a partir da base (teste ou
+// acesso vigente não se perdem) e preserva o trecho pago: quem tem
+// plano pago em dia continua pagante e na receita até o trecho pago
+// acabar, e a cortesia é o presente depois dele. Quem não tem trecho
+// pago vigente fica liberado por cortesia, fora da receita.
+// pagouDeVerdade é preservado, então quem já pagou mantém o anual
+// desbloqueado. Não inventa ultimoCodigo.
 export function dadosCortesiaDuracao(assinante, minutos, agora = new Date()) {
   const base = baseLiberacao(assinante, agora);
+  const trecho = trechoPagoAte(assinante);
+  const trechoVigente = Boolean(trecho && trecho > agora);
   return {
     pagoAte: new Date(base.getTime() + minutos * 60 * 1000),
-    plano: "cortesia",
+    trechoPagoAte: trecho,
+    plano: trechoVigente
+      ? (assinante.plano === "anual" ? "anual" : "mensal")
+      : "cortesia",
+    origemPresente: "cortesia",
     pagouDeVerdade: pagouDeVerdade(assinante),
-    acessoPago: false,
+    acessoPago: trechoVigente,
     bloqueado: false,
   };
 }
@@ -156,25 +197,50 @@ export function dadosCortesia(assinante, dias, agora = new Date()) {
 
 // Texto da confirmação da cortesia personalizada, com a data e a
 // hora finais calculadas a partir da base. O aviso é honesto nos
-// dois casos: cortesia não é pagamento, não entra na receita, não
-// conta como pagante e não desbloqueia o anual de quem nunca pagou.
+// dois casos: com trecho pago vigente, a pessoa continua pagante e
+// na receita até o trecho pago acabar e a cortesia é presente depois
+// dele; sem trecho pago, fica liberada sem pagamento e fora da
+// receita. Cortesia não desbloqueia o anual de quem nunca pagou.
 export function textoConfirmacaoCortesia(assinante, quantidade, unidade, agora = new Date()) {
   const validacao = validarCortesiaPersonalizada(quantidade, unidade);
   const nome = assinante?.nome || assinante?.email || "esta conta";
   if (!validacao.ok) return validacao.erro;
   const dados = dadosCortesiaDuracao(assinante, validacao.minutos, agora);
-  return `Liberar cortesia de ${textoDuracaoCortesia(quantidade, unidade)} para ${nome}? O acesso fica liberado até ${formatarDataHora(dados.pagoAte)}. Não é pagamento: o período de cortesia não entra na receita e não conta como pagante, mesmo se a pessoa já pagou um dia. Quem já pagou mantém o anual desbloqueado; quem nunca pagou continua sem desbloquear.`;
+  const trecho = trechoPagoAte(assinante);
+  const efeitoReceita = trecho && trecho > agora
+    ? `A pessoa tem trecho pago até ${formatarDataHora(trecho)} e continua pagante e na receita até lá; a cortesia é presente depois do trecho pago.`
+    : "Não é pagamento: o período de cortesia não entra na receita e não conta como pagante, mesmo se a pessoa já pagou um dia.";
+  return `Você está liberando cortesia de ${textoDuracaoCortesia(quantidade, unidade)} para ${nome}. O acesso fica liberado até ${formatarDataHora(dados.pagoAte)}. ${efeitoReceita} Quem já pagou mantém o anual desbloqueado; quem nunca pagou continua sem desbloquear.`;
 }
 
 // Dados que a liberação de pagamento confirmado do painel grava.
-// É a única ação que marca o acesso atual como pago e a pessoa como
-// quem já pagou alguma vez: volta a contar como pagante e na receita,
-// inclusive depois de um período de cortesia ou de código.
+// Conta por caso, sempre somando a partir da base do acesso total:
+// - pagante vigente, com ou sem presente depois: o trecho pago
+//   estende pelos dias pagos e o presente continua depois dele, sem
+//   ser consumido nem contado como pago. O acesso total também
+//   estende pelos mesmos dias.
+// - liberado por cortesia ou código vigente: o pagamento converte o
+//   acesso em pago e estende o total; o trecho pago passa a cobrir
+//   o acesso inteiro, porque a pessoa pagou agora e volta a contar
+//   na receita já, como numa renovação antecipada.
+// - em teste: soma depois do fim do teste, sem apagar os dias de
+//   teste que restavam, e o trecho pago cobre o acesso liberado.
+// - vencido: soma de hoje.
+// É a única ação que marca quem já pagou alguma vez, desbloqueando
+// o anual.
 export function dadosPagamento(assinante, dias, agora = new Date()) {
   const base = baseLiberacao(assinante, agora);
+  const total = new Date(base.getTime() + dias * 24 * 60 * 60 * 1000);
+  const trecho = trechoPagoAte(assinante);
+  const trechoVigente = Boolean(trecho && trecho > agora);
+  const trechoNovo = trechoVigente
+    ? new Date(trecho.getTime() + dias * 24 * 60 * 60 * 1000)
+    : total;
   return {
-    pagoAte: new Date(base.getTime() + dias * 24 * 60 * 60 * 1000),
+    pagoAte: total,
+    trechoPagoAte: trechoNovo,
     plano: dias >= 365 ? "anual" : "mensal",
+    origemPresente: trechoVigente && total > trechoNovo ? origemPresente(assinante) : null,
     pagouDeVerdade: true,
     acessoPago: true,
     bloqueado: false,
@@ -182,18 +248,25 @@ export function dadosPagamento(assinante, dias, agora = new Date()) {
 }
 
 // Dados que o resgate de código grava no assinante, na mesma
-// transação que marca o código como usado. Mesma separação da
-// cortesia: o acesso atual vira código (acessoPago false, plano
-// "codigo"), fora dos pagantes e da receita mesmo para quem já pagou
-// um dia, e pagouDeVerdade é preservado para o anual continuar
-// desbloqueado para quem já pagou.
+// transação que marca o código como usado. Mesma conta da cortesia:
+// soma no fim do acesso total e preserva o trecho pago, então quem
+// tem plano pago em dia continua pagante e na receita, e o código é
+// presente depois do trecho pago. Sem trecho pago vigente, fica
+// liberado por código, fora da receita. pagouDeVerdade é preservado
+// para o anual continuar desbloqueado para quem já pagou.
 export function dadosCodigo(assinante, dias, codigo, agora = new Date()) {
   const base = baseLiberacao(assinante, agora);
+  const trecho = trechoPagoAte(assinante);
+  const trechoVigente = Boolean(trecho && trecho > agora);
   return {
     pagoAte: new Date(base.getTime() + dias * 24 * 60 * 60 * 1000),
-    plano: "codigo",
+    trechoPagoAte: trecho,
+    plano: trechoVigente
+      ? (assinante.plano === "anual" ? "anual" : "mensal")
+      : "codigo",
+    origemPresente: "codigo",
     pagouDeVerdade: pagouDeVerdade(assinante),
-    acessoPago: false,
+    acessoPago: trechoVigente,
     ultimoCodigo: codigo,
   };
 }
@@ -216,7 +289,7 @@ export function statusAssinatura(assinante, agora = new Date()) {
   if (!assinante) return "sem-cadastro";
   if (assinante.bloqueado) return "bloqueado";
   const pagoAte = paraData(assinante.pagoAte);
-  if (pagoAte && pagoAte > agora) return acessoPago(assinante) ? "pagante" : "liberado";
+  if (pagoAte && pagoAte > agora) return acessoPago(assinante, agora) ? "pagante" : "liberado";
   const testeAte = paraData(assinante.testeAte);
   if (testeAte && testeAte > agora) return "teste";
   return "vencido";
@@ -246,6 +319,27 @@ export function diasRestantesTeste(assinante, agora = new Date()) {
 // acesso vencido, sem aviso duplicado).
 export function diasRestantesPlano(assinante, agora = new Date()) {
   return diasRestantesAte(assinante?.pagoAte, agora);
+}
+
+// Dias que faltam para o trecho pago vencer. É o que governa o aviso
+// de renovação: mesmo com presente depois, quem paga é avisado na
+// última semana do trecho pago.
+export function diasRestantesTrechoPago(assinante, agora = new Date()) {
+  return diasRestantesAte(trechoPagoAte(assinante), agora);
+}
+
+// Instante em que o acesso total acaba, para fechar o app aberto na
+// hora do vencimento sem esperar a tela atualizar. Considera teste e
+// acesso liberado; devolve null para administrador, bloqueado, sem
+// cadastro ou acesso já vencido.
+export function proximoVencimentoAcesso(user, assinante, agora = new Date()) {
+  if (!assinante || assinante.bloqueado || ehAdmin(user)) return null;
+  const candidatos = [paraData(assinante.pagoAte), paraData(assinante.testeAte)]
+    .filter((d) => d && d > agora);
+  if (!candidatos.length) return null;
+  // O acesso vale até a maior das datas vigentes: teste e liberado se
+  // somam na base das liberações, então o fim é a maior delas.
+  return new Date(Math.max(...candidatos.map((d) => d.getTime())));
 }
 
 export function formatarData(valor) {

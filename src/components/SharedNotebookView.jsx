@@ -6,6 +6,7 @@ import { collection, addDoc, onSnapshot, query, orderBy } from "firebase/firesto
 import { useMemberProfiles } from "../hooks/useMemberProfiles";
 import CategoryIcon from "../lib/categoryIcons";
 import { cardShadow, formatBRL, formatDateShort, monthKey, monthLabel } from "../lib/theme";
+import { useConfirmacao } from "./ConfirmDialog";
 
 const isPendente = (e) => e.type === "despesa" && (e.status || "pago") === "pendente";
 const faturaDe = (e) => e.faturaMes || (e.date || "").slice(0, 7);
@@ -50,6 +51,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   const [selectedCards, setSelectedCards] = useState(() => new Set());
   const [trazerGrupo, setTrazerGrupo] = useState(true);
   const [pulling, setPulling] = useState(false);
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [msg, setMsg] = useState(null);
 
   const profiles = useMemberProfiles(household.members);
@@ -175,24 +177,25 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
     const cartoesExtras = cartoes.filter((c) => selectedCards.has(c.id));
     if (aPuxar.length === 0 && cartoesExtras.length === 0) return;
     const texto = descreve(aPuxar.length, cartoesExtras.length);
-    if (!window.confirm(`Copiar ${texto} para "${myHousehold.name}"? Isso altera o seu caderno. O caderno "${household.name}" não muda.`)) return;
-    const ok = await copiar(aPuxar, cartoesExtras);
-    if (ok) setMsg({ ok: true, text: `Pronto: ${texto} copiados para "${myHousehold.name}".` });
+    const ok = await confirmar({ titulo: "Copiar para o seu caderno", mensagem: `Você está copiando ${texto} para "${myHousehold.name}". Isso altera o seu caderno. O caderno "${household.name}" não muda.`, textoConfirmar: "Copiar" });
+    if (!ok) return;
+    const copiou = await copiar(aPuxar, cartoesExtras);
+    if (copiou) setMsg({ ok: true, text: `Pronto: ${texto} copiados para "${myHousehold.name}".` });
   }
 
   // Traz tudo de todos os meses e depois tira este caderno da lista.
   async function handleMoverTudo() {
     const lista = entries.filter((e) => !jaPuxados.has(e.id));
     const texto = descreve(lista.length, cartoes.length) || "nada novo";
-    if (
-      !window.confirm(
-        `Mover tudo de "${household.name}" para "${myHousehold.name}"?\n\n` +
-          `Serão copiados ${texto}, de todos os meses. Depois disso "${household.name}" sai da sua lista de compartilhados.`
-      )
-    )
-      return;
-    const ok = await copiar(lista, cartoes);
-    if (ok) await onLeave(true);
+    const ok = await confirmar({
+      titulo: "Mover tudo e sair do compartilhado",
+      mensagem: `Você está movendo tudo de "${household.name}" para "${myHousehold.name}". Serão copiados ${texto}, de todos os meses. Depois disso, "${household.name}" sai da sua lista de compartilhados.`,
+      textoConfirmar: "Mover tudo",
+      perigo: true,
+    });
+    if (!ok) return;
+    const copiou = await copiar(lista, cartoes);
+    if (copiou) await onLeave(true);
   }
 
   async function copiar(lista, cartoesExtras) {
@@ -576,6 +579,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
       <button onClick={() => onLeave(false)} style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "none", cursor: "pointer", color: "var(--expense)", fontSize: 12, padding: 0 }}>
         <LogOut size={13} /> Sair deste caderno compartilhado
       </button>
+      {elementoConfirmacao}
     </div>
   );
 }

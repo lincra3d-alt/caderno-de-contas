@@ -14,6 +14,7 @@ import RegraDiaCampos from "./RegraDiaCampos";
 import { EscolherConta } from "./PagarDialog";
 import { textoRegra } from "../lib/diasUteis";
 import { expiracaoShare } from "../lib/shareLink";
+import { useConfirmacao } from "./ConfirmDialog";
 
 const SCOPES = [
   ["este", "Só este mês"],
@@ -64,6 +65,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   const [deleteScope, setDeleteScope] = useState("este");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [working, setWorking] = useState(false);
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [configurando, setConfigurando] = useState(false);
   const [regraEdit, setRegraEdit] = useState(null); // { tipo, n, sabado, dia }
   // Ao marcar como pago: de qual conta saiu o dinheiro.
@@ -169,11 +171,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function convertToFixed() {
-    const ok = window.confirm(
-      group
-        ? `Transformar "${entry.desc.replace(/\s*\(\d+\/\d+\)$/, "")}" em despesa fixa?\n\nAs parcelas a partir de agora saem, e no lugar entra uma despesa que se repete todo mês pelo mesmo valor.`
-        : `Transformar "${entry.desc}" em despesa fixa, repetindo todo mês pelo mesmo valor?`
-    );
+    const ok = await confirmar({
+      titulo: "Transformar em despesa fixa",
+      mensagem: group
+        ? `Você está transformando "${entry.desc.replace(/\s*\(\d+\/\d+\)$/, "")}" em despesa fixa. As parcelas a partir de agora são apagadas, e no lugar entra uma despesa que se repete todo mês pelo mesmo valor. Não dá para desfazer.`
+        : `Você está transformando "${entry.desc}" em despesa fixa, repetindo todo mês pelo mesmo valor. O lançamento atual sai e a fixa entra no lugar.`,
+      textoConfirmar: "Transformar",
+      perigo: true,
+    });
     if (!ok) return;
     setWorking(true);
     await onConvertToFixed(entry);
@@ -1006,7 +1011,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     ? `Vai apagar ${quantosNoEscopo(deleteScope)} de ${tamanhoGrupo} ${group ? "parcelas" : "meses"}. Não dá para desfazer.`
                     : adiantamento
                       ? `O adiantamento deste mês sai e o salário de ${monthLabel(somarMeses(entry.adiantamentoMes || mesEntry, 1))} volta a vir sem esse desconto. Os outros meses continuam.`
-                      : "Esse lançamento vai sair do extrato. Não dá para desfazer."}
+                      : "Você está excluindo este lançamento. Ele vai sair do extrato. Não dá para desfazer. Deseja fazer isso mesmo?"}
                 </div>
 
                 <div style={{ display: "flex", gap: 8 }}>
@@ -1031,6 +1036,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
           </>
         )}
       </div>
+      {elementoConfirmacao}
     </div>
   );
 }

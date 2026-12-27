@@ -1,8 +1,9 @@
 // Códigos de liberação de emergência gerados pelo administrador.
 // Uso único, com dias de acesso e validade para resgate.
-import { doc, runTransaction, serverTimestamp, setDoc, Timestamp } from "firebase/firestore";
+import { doc, runTransaction, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import { dadosCodigo, paraData } from "./assinatura";
+import { montarEventoHistorico, refHistorico } from "./historico";
 
 // Sem caracteres confusos (0/O, 1/I/L).
 const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -29,13 +30,26 @@ export async function criarCodigo(dias, validadeDias) {
   for (let tentativa = 0; tentativa < 5; tentativa += 1) {
     const codigo = gerarCodigoTexto();
     try {
-      await setDoc(doc(db, "codigosLiberacao", codigo), {
+      // Código e evento de histórico no mesmo lote: não fica código
+      // gerado sem registro de auditoria.
+      const lote = writeBatch(db);
+      lote.set(doc(db, "codigosLiberacao", codigo), {
         dias,
         criadoEm: serverTimestamp(),
         expiraEm: Timestamp.fromDate(expiraEm),
         usadoPor: null,
         usadoEm: null,
       });
+      lote.set(refHistorico(), {
+        ...montarEventoHistorico({
+          tipo: "codigo_gerado",
+          autor: "administrador",
+          dias,
+          codigo,
+        }),
+        criadoEm: serverTimestamp(),
+      });
+      await lote.commit();
       return codigo;
     } catch (err) {
       if (tentativa === 4) throw err;
@@ -54,11 +68,13 @@ export function statusCodigo(codigo, agora = new Date()) {
 // Resgata em transação: marca o código como usado e soma os dias a
 // partir da maior data entre hoje, o pagoAte vigente e o fim do teste
 // vigente, para não apagar dias de teste ou de acesso que restavam.
-// Código não é pagamento: o acesso atual vira plano "codigo" com
-// acessoPago false, fora dos pagantes e da receita mesmo para quem
-// já pagou um dia, e pagouDeVerdade é preservado para o anual
-// continuar desbloqueado para quem já pagou. As regras do Firestore
-// conferem a consistência dos dois documentos na mesma transação.
+// Código não é pagamento: soma no fim do acesso total e preserva o
+// trecho pago, então quem tem plano pago em dia continua pagante e
+// na receita, e o código é presente depois do trecho pago. Sem
+// trecho pago vigente, fica liberado por código, fora da receita.
+// pagouDeVerdade é preservado para o anual continuar desbloqueado
+// para quem já pagou. As regras do Firestore conferem a consistência
+// dos documentos na mesma transação, incluindo o histórico.
 export async function resgatarCodigo(user, texto) {
   const codigo = normalizarCodigo(texto);
   if (codigo.length !== 14) throw new Error("codigo-invalido");
@@ -79,6 +95,23 @@ export async function resgatarCodigo(user, texto) {
     tx.update(refAssinante, {
       ...liberacao,
       pagoAte: Timestamp.fromDate(liberacao.pagoAte),
+      trechoPagoAte: liberacao.trechoPagoAte ? Timestamp.fromDate(liberacao.trechoPagoAte) : null,
+    });
+    // Histórico do resgate na mesma transação, com id determinístico
+    // por código: um resgate, um evento, sem duplicar.
+    tx.set(refHistorico(`resgate-${codigo}`), {
+      ...montarEventoHistorico({
+        tipo: "codigo_resgatado",
+        assinanteId: user.uid,
+        nome: assinante.nome || "",
+        email: assinante.email || user.email || "",
+        autor: "pessoa",
+        dias: dados.dias,
+        codigo,
+        acessoAte: liberacao.pagoAte,
+        trechoPagoAte: liberacao.trechoPagoAte,
+      }),
+      criadoEm: serverTimestamp(),
     });
     return { dias: dados.dias, pagoAte: liberacao.pagoAte };
   });

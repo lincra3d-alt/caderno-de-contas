@@ -8,6 +8,7 @@ import CategoryIcon from "../lib/categoryIcons";
 import CardsSection, { faturaDoLancamento } from "./CardsSection";
 import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { parseValorBR } from "../lib/quickParse";
+import { useConfirmacao } from "./ConfirmDialog";
 
 function hojeISO() {
   const d = new Date();
@@ -225,6 +226,7 @@ const btnLink = { display: "flex", alignItems: "center", gap: 4, border: "none",
 const formBox = { border: "1px dashed var(--line)", borderRadius: 12, padding: 14, marginBottom: 12, background: "rgba(255,255,255,0.6)" };
 
 function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debts, entries, selectedMonth, onSelectEntry, categories, addCategory }) {
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [formEmp, setFormEmp] = useState(null);
   const [formCof, setFormCof] = useState(null);
   const [empAberto, setEmpAberto] = useState(null);
@@ -295,7 +297,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
 
   async function excluirEmprestimo(emp) {
     const abertas = entries.filter((e) => e.emprestimoId === emp.id && pend(e));
-    if (!window.confirm(`Excluir "${emp.nome}"?\n\nAs ${abertas.length} parcelas a pagar saem do caderno. As que já foram pagas ficam no histórico.`)) return;
+    const ok = await confirmar({ titulo: "Excluir empréstimo", mensagem: `Você está excluindo "${emp.nome}". As ${abertas.length} parcelas a pagar saem do caderno. As que já foram pagas ficam no histórico. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
+    if (!ok) return;
     await Promise.all(abertas.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id))));
     await deleteDoc(doc(db, "households", householdId, "dividas", emp.id));
   }
@@ -341,7 +344,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function excluirCofrinho(cof) {
-    if (!window.confirm(`Excluir o cofrinho "${cof.nome}"?\n\nO que você guardou e resgatou continua no extrato.`)) return;
+    const ok = await confirmar({ titulo: "Excluir cofrinho", mensagem: `Você está excluindo o cofrinho "${cof.nome}". O que você guardou e resgatou continua no extrato. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
+    if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", cof.id));
   }
 
@@ -351,7 +355,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       return;
     }
     const docs = debts.filter((d) => d.tipo === "banco" && d.banco === banco.key);
-    if (!window.confirm(`Remover ${banco.nome} das suas contas?\n\nOs lançamentos continuam no extrato.`)) return;
+    const ok = await confirmar({ titulo: "Remover conta", mensagem: `Você está removendo ${banco.nome} das suas contas. Os lançamentos continuam no extrato.`, textoConfirmar: "Remover", perigo: true });
+    if (!ok) return;
     await Promise.all(docs.map((d) => deleteDoc(doc(db, "households", householdId, "dividas", d.id))));
     voltar();
   }
@@ -602,6 +607,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       <button onClick={removerBanco} style={{ ...btnLink, color: "var(--ink-faint)" }}>
         <Trash2 size={13} /> Remover {banco.nome} das contas
       </button>
+      {elementoConfirmacao}
     </div>
   );
 }

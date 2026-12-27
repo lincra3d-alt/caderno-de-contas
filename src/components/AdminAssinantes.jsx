@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, Gift, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet } from "lucide-react";
-import { collection, deleteDoc, doc, onSnapshot, Timestamp, updateDoc } from "firebase/firestore";
+import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, Gift, History, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet, X } from "lucide-react";
+import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, Timestamp, where, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, UNIDADES_CORTESIA, assinanteEhAdmin, dadosCortesiaDuracao, dadosPagamento, formatarData, formatarDataHora, formatarTerminoAcesso, origemLiberacao, paraData, statusAssinatura, textoConfirmacaoCortesia, textoDuracaoCortesia, validarCortesiaPersonalizada } from "../lib/assinatura";
+import { PRECO_ANUAL, PRECO_MENSAL, UNIDADES_CORTESIA, assinanteEhAdmin, dadosCortesiaDuracao, dadosPagamento, formatarData, formatarDataHora, formatarTerminoAcesso, origemLiberacao, origemPresente, paraData, statusAssinatura, temPresenteAposPago, textoConfirmacaoCortesia, textoDuracaoCortesia, trechoPagoAte, validarCortesiaPersonalizada } from "../lib/assinatura";
+import { descreverEventoHistorico, montarEventoHistorico, refHistorico } from "../lib/historico";
+import { useConfirmacao } from "./ConfirmDialog";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
 import { criarCodigo, statusCodigo } from "../lib/codigos";
 
@@ -36,6 +38,11 @@ export default function AdminAssinantes() {
   const [cortesiaQuantidade, setCortesiaQuantidade] = useState("");
   const [cortesiaUnidade, setCortesiaUnidade] = useState("dias");
   const [erroCortesia, setErroCortesia] = useState(null);
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
+  // Histórico de um assinante aberto no modal.
+  const [historicoDe, setHistoricoDe] = useState(null);
+  const [eventosHistorico, setEventosHistorico] = useState([]);
+  const [carregandoHistorico, setCarregandoHistorico] = useState(false);
 
   useEffect(() => {
     return onSnapshot(
@@ -69,6 +76,12 @@ export default function AdminAssinantes() {
     const dias = diasPersonalizado ? parseInt(diasPersonalizado, 10) : diasCodigo;
     if (!dias || dias < 1 || dias > 3650) { setErro("Informe quantos dias o código libera (1 a 3650)."); return; }
     if (!validadeCodigo || validadeCodigo < 1 || validadeCodigo > 90) { setErro("A validade para uso deve ser de 1 a 90 dias."); return; }
+    const ok = await confirmar({
+      titulo: "Gerar código de liberação",
+      mensagem: `Você está gerando um código que libera ${dias} dia(s) de acesso, de uso único, válido para resgate por ${validadeCodigo} dia(s). Quem resgatar soma os dias no fim do acesso total, sem apagar trecho pago vigente e sem contar como pagamento nem receita. A geração fica registrada no histórico.`,
+      textoConfirmar: "Gerar código",
+    });
+    if (!ok) return;
     setGerando(true); setErro(null);
     try {
       const codigo = await criarCodigo(dias, validadeCodigo);
@@ -85,8 +98,40 @@ export default function AdminAssinantes() {
   }
 
   async function apagarCodigo(codigo) {
-    try { await deleteDoc(doc(db, "codigosLiberacao", codigo.id)); }
-    catch (err) { console.error(err); setErro("Não foi possível apagar o código."); }
+    const ok = await confirmar({
+      titulo: "Apagar código de liberação",
+      mensagem: `Você está apagando o código ${codigo.id}, que libera ${codigo.dias} dia(s). Depois de apagado, ninguém consegue resgatar esse código. A exclusão fica registrada no histórico.`,
+      textoConfirmar: "Apagar código",
+      perigo: true,
+    });
+    if (!ok) return;
+    try {
+      const lote = writeBatch(db);
+      lote.delete(doc(db, "codigosLiberacao", codigo.id));
+      lote.set(refHistorico(), {
+        ...montarEventoHistorico({ tipo: "codigo_apagado", autor: "administrador", dias: codigo.dias, codigo: codigo.id }),
+        criadoEm: serverTimestamp(),
+      });
+      await lote.commit();
+    } catch (err) { console.error(err); setErro("Não foi possível apagar o código."); }
+  }
+
+  async function abrirHistorico(assinante) {
+    setHistoricoDe(assinante);
+    setEventosHistorico([]);
+    setCarregandoHistorico(true);
+    try {
+      const snap = await getDocs(query(collection(db, "historicoAssinatura"), where("assinanteId", "==", assinante.id)));
+      const eventos = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (paraData(b.criadoEm)?.getTime() || 0) - (paraData(a.criadoEm)?.getTime() || 0));
+      setEventosHistorico(eventos);
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível carregar o histórico. Confira as regras do Firestore.");
+    } finally {
+      setCarregandoHistorico(false);
+    }
   }
 
   const ordenados = useMemo(() => {
@@ -129,21 +174,46 @@ export default function AdminAssinantes() {
     return { ...contagem, receitaMensalEstimada };
   }, [assinantes]);
 
+  function nomeDe(assinante) {
+    return assinante.nome || assinante.email || "esta conta";
+  }
+
   async function liberar(assinante, dias) {
     if (assinanteEhAdmin(assinante)) return;
+    const dados = dadosPagamento(assinante, dias);
+    const plano = dias >= 365 ? "anual" : "mensal";
+    const valor = dias >= 365 ? PRECO_ANUAL : PRECO_MENSAL;
+    const ok = await confirmar({
+      titulo: `Liberar plano ${plano}`,
+      mensagem: `Você está confirmando o pagamento do plano ${plano} de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}), ${dias} dias, valor de referência ${formatBRL(valor)}. O trecho pago fica até ${formatarDataHora(dados.trechoPagoAte)} e o acesso total até ${formatarDataHora(dados.pagoAte)}. A pessoa conta como pagante e entra na receita enquanto o trecho pago estiver vigente. A liberação fica registrada no histórico.`,
+      textoConfirmar: "Confirmar pagamento",
+    });
+    if (!ok) return;
     setSalvando(assinante.id);
     setErro(null);
     try {
-      // Soma a partir do fim do teste vigente ou do pagoAte vigente,
-      // o que for maior: pagar durante o teste não apaga os dias de
-      // teste que restavam. Liberar pelo painel é confirmar pagamento
-      // real: marca o acesso atual como pago (conta na receita) e a
-      // pessoa como quem já pagou alguma vez (desbloqueia o anual).
-      const dados = dadosPagamento(assinante, dias);
-      await updateDoc(doc(db, "assinantes", assinante.id), {
+      const lote = writeBatch(db);
+      lote.update(doc(db, "assinantes", assinante.id), {
         ...dados,
         pagoAte: Timestamp.fromDate(dados.pagoAte),
+        trechoPagoAte: Timestamp.fromDate(dados.trechoPagoAte),
       });
+      lote.set(refHistorico(), {
+        ...montarEventoHistorico({
+          tipo: "pagamento",
+          assinanteId: assinante.id,
+          nome: assinante.nome || "",
+          email: assinante.email || "",
+          autor: "administrador",
+          plano,
+          dias,
+          valorReferencia: valor,
+          acessoAte: dados.pagoAte,
+          trechoPagoAte: dados.trechoPagoAte,
+        }),
+        criadoEm: serverTimestamp(),
+      });
+      await lote.commit();
     } catch (err) {
       console.error(err);
       setErro("Não foi possível liberar o acesso. Confira as regras do Firestore.");
@@ -163,21 +233,37 @@ export default function AdminAssinantes() {
     if (assinanteEhAdmin(assinante)) return;
     const validacao = validarCortesiaPersonalizada(cortesiaQuantidade, cortesiaUnidade);
     if (!validacao.ok) { setErroCortesia(validacao.erro); return; }
-    if (!window.confirm(textoConfirmacaoCortesia(assinante, cortesiaQuantidade, cortesiaUnidade))) return;
+    const ok = await confirmar({
+      titulo: "Liberar cortesia",
+      mensagem: `${textoConfirmacaoCortesia(assinante, cortesiaQuantidade, cortesiaUnidade)} A cortesia fica registrada no histórico.`,
+      textoConfirmar: "Liberar cortesia",
+    });
+    if (!ok) return;
     setSalvando(assinante.id);
     setErro(null);
     setErroCortesia(null);
     try {
-      // Cortesia soma a partir da mesma base do pagamento, mas o
-      // acesso atual vira cortesia para todo mundo (acessoPago false,
-      // fora da receita), preservando quem já pagou alguma vez para
-      // o anual continuar desbloqueado. Os campos gravados são os
-      // mesmos em qualquer duração, de minutos a meses.
       const dados = dadosCortesiaDuracao(assinante, validacao.minutos);
-      await updateDoc(doc(db, "assinantes", assinante.id), {
+      const lote = writeBatch(db);
+      lote.update(doc(db, "assinantes", assinante.id), {
         ...dados,
         pagoAte: Timestamp.fromDate(dados.pagoAte),
+        trechoPagoAte: dados.trechoPagoAte ? Timestamp.fromDate(dados.trechoPagoAte) : null,
       });
+      lote.set(refHistorico(), {
+        ...montarEventoHistorico({
+          tipo: "cortesia",
+          assinanteId: assinante.id,
+          nome: assinante.nome || "",
+          email: assinante.email || "",
+          autor: "administrador",
+          duracaoTexto: textoDuracaoCortesia(cortesiaQuantidade, cortesiaUnidade),
+          acessoAte: dados.pagoAte,
+          trechoPagoAte: dados.trechoPagoAte,
+        }),
+        criadoEm: serverTimestamp(),
+      });
+      await lote.commit();
       setCortesiaAberta(null);
     } catch (err) {
       console.error(err);
@@ -189,13 +275,73 @@ export default function AdminAssinantes() {
 
   async function alternarBloqueio(assinante) {
     if (assinanteEhAdmin(assinante)) return;
+    const bloquear = !assinante.bloqueado;
+    const ok = await confirmar({
+      titulo: bloquear ? "Bloquear acesso" : "Desbloquear acesso",
+      mensagem: bloquear
+        ? `Você está bloqueando o acesso de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}). A pessoa cai para a tela de acesso bloqueado e código de liberação não desbloqueia esta conta. Os dados continuam guardados. O bloqueio fica registrado no histórico.`
+        : `Você está desbloqueando o acesso de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}). A pessoa volta a usar o caderno conforme o teste ou o acesso que ainda tiver vigente. O desbloqueio fica registrado no histórico.`,
+      textoConfirmar: bloquear ? "Bloquear" : "Desbloquear",
+      perigo: bloquear,
+    });
+    if (!ok) return;
     setSalvando(assinante.id);
     setErro(null);
     try {
-      await updateDoc(doc(db, "assinantes", assinante.id), { bloqueado: !assinante.bloqueado });
+      const lote = writeBatch(db);
+      lote.update(doc(db, "assinantes", assinante.id), { bloqueado: bloquear });
+      lote.set(refHistorico(), {
+        ...montarEventoHistorico({
+          tipo: bloquear ? "bloqueio" : "desbloqueio",
+          assinanteId: assinante.id,
+          nome: assinante.nome || "",
+          email: assinante.email || "",
+          autor: "administrador",
+          acessoAte: paraData(assinante.pagoAte),
+          trechoPagoAte: trechoPagoAte(assinante),
+        }),
+        criadoEm: serverTimestamp(),
+      });
+      await lote.commit();
     } catch (err) {
       console.error(err);
       setErro("Não foi possível alterar o bloqueio. Confira as regras do Firestore.");
+    } finally {
+      setSalvando(null);
+    }
+  }
+
+  async function excluirAssinante(assinante) {
+    if (assinanteEhAdmin(assinante)) return;
+    const ok = await confirmar({
+      titulo: "Excluir assinatura",
+      mensagem: `Você está excluindo a assinatura de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}). O cadastro de assinatura sai do painel e a pessoa perde o acesso atual. Se ela entrar de novo, um cadastro novo nasce com teste grátis. Os cadernos e lançamentos dela não são apagados por esta ação. A exclusão fica registrada no histórico, que continua guardado mesmo sem a assinatura.`,
+      textoConfirmar: "Excluir assinatura",
+      perigo: true,
+    });
+    if (!ok) return;
+    setSalvando(assinante.id);
+    setErro(null);
+    try {
+      const lote = writeBatch(db);
+      lote.set(refHistorico(), {
+        ...montarEventoHistorico({
+          tipo: "assinatura_excluida",
+          assinanteId: assinante.id,
+          nome: assinante.nome || "",
+          email: assinante.email || "",
+          autor: "administrador",
+          plano: assinante.plano || null,
+          acessoAte: paraData(assinante.pagoAte),
+          trechoPagoAte: trechoPagoAte(assinante),
+        }),
+        criadoEm: serverTimestamp(),
+      });
+      lote.delete(doc(db, "assinantes", assinante.id));
+      await lote.commit();
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível excluir a assinatura. Confira as regras do Firestore.");
     } finally {
       setSalvando(null);
     }
@@ -246,7 +392,7 @@ export default function AdminAssinantes() {
               <h2 style={{ fontSize: 18, margin: 0 }}>Assinantes</h2>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{totalClientes} cliente(s) cadastrado(s)</div>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3, lineHeight: 1.55 }}>
-                Os botões +30 e +365 dias confirmam pagamento e entram na receita. A cortesia é personalizada, em minutos, horas, dias ou meses: libera sem pagamento e fica fora da receita, mesmo para quem já pagou um dia; quem já pagou mantém o anual desbloqueado.
+                Os botões +30 e +365 dias confirmam pagamento e entram na receita enquanto o trecho pago estiver vigente. A cortesia é personalizada, em minutos, horas, dias ou meses: soma no fim do acesso sem apagar o trecho pago, então quem tem plano pago em dia continua na receita e o presente fica depois dele. Toda ação pede confirmação em modal e fica registrada no histórico da pessoa.
               </div>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 280px", maxWidth: 420 }}>
@@ -294,7 +440,19 @@ export default function AdminAssinantes() {
                         </td>
                         <td style={{ padding: "13px 8px" }}>{formatarData(a.criadoEm)}</td>
                         <td style={{ padding: "13px 8px" }}>{admin ? "—" : formatarData(a.testeAte)}</td>
-                        <td style={{ padding: "13px 8px", fontWeight: 700 }}>{admin ? "—" : formatarTerminoAcesso(a.pagoAte)}</td>
+                        <td style={{ padding: "13px 8px", fontWeight: 700 }}>
+                          {admin ? "—" : formatarTerminoAcesso(a.pagoAte)}
+                          {!admin && temPresenteAposPago(a) && (
+                            <div style={{ fontWeight: 400, color: "var(--ink-soft)", fontSize: 12, marginTop: 2 }}>
+                              pago até {formatarData(trechoPagoAte(a))}, depois {origemPresente(a) === "cortesia" ? "cortesia" : "código"}
+                            </div>
+                          )}
+                          {!admin && !temPresenteAposPago(a) && trechoPagoAte(a) && paraData(a.pagoAte) && trechoPagoAte(a) < paraData(a.pagoAte) && (
+                            <div style={{ fontWeight: 400, color: "var(--ink-soft)", fontSize: 12, marginTop: 2 }}>
+                              trecho pago até {formatarData(trechoPagoAte(a))}
+                            </div>
+                          )}
+                        </td>
                         <td style={{ padding: "13px 8px", textTransform: admin ? "none" : "capitalize" }}>{admin ? "Administrador" : a.plano === "codigo" ? "Código" : a.plano === "cortesia" ? "Cortesia" : a.plano || "teste"}</td>
                         <td style={{ padding: "13px 8px" }}>
                           <span style={{ display: "inline-flex", borderRadius: 999, padding: "4px 9px", fontWeight: 700, color: visual.cor, background: visual.fundo }}>{visual.label}</span>
@@ -315,6 +473,12 @@ export default function AdminAssinantes() {
                             </button>
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => alternarBloqueio(a)} style={{ color: a.bloqueado ? "var(--income)" : "var(--expense)" }}>
                               {a.bloqueado ? <Unlock size={15} /> : <Ban size={15} />} {a.bloqueado ? "Desbloquear" : "Bloquear"}
+                            </button>
+                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => abrirHistorico(a)}>
+                              <History size={15} /> Histórico
+                            </button>
+                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => excluirAssinante(a)} style={{ color: "var(--expense)" }}>
+                              <Trash2 size={15} /> Excluir assinatura
                             </button>
                           </div>
                           )}
@@ -458,6 +622,48 @@ export default function AdminAssinantes() {
           )}
         </section>
       </main>
+      {elementoConfirmacao}
+      {historicoDe && (
+        <div className="cdc-overlay" onMouseDown={(e) => e.target === e.currentTarget && setHistoricoDe(null)}>
+          <div className="cdc-dialog" role="dialog" aria-modal="true" aria-label={`Histórico de ${nomeDe(historicoDe)}`} style={{ maxWidth: 640 }}>
+            <div className="cdc-dialog-head">
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em" }}>Histórico de {nomeDe(historicoDe)}</div>
+                <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 2 }}>{historicoDe.email || "Sem e-mail"}</div>
+              </div>
+              <button type="button" onClick={() => setHistoricoDe(null)} className="cdc-icon-btn" aria-label="Fechar" style={{ border: "none" }}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="cdc-dialog-body">
+              <p style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.6, margin: "0 0 16px" }}>
+                Linha do tempo da assinatura, mais recente primeiro. O histórico registra cadastro, pagamentos, cortesias, códigos, bloqueios e exclusão a partir da ativação desta função. Eventos anteriores não existem e não foram inventados.
+              </p>
+              {carregandoHistorico ? (
+                <p style={{ color: "var(--ink-soft)" }}>Carregando histórico...</p>
+              ) : eventosHistorico.length === 0 ? (
+                <p style={{ color: "var(--ink-soft)" }}>Nenhum evento registrado ainda para esta pessoa.</p>
+              ) : (
+                <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 0 }}>
+                  {eventosHistorico.map((evento) => {
+                    const { titulo, detalhe } = descreverEventoHistorico(evento);
+                    return (
+                      <li key={evento.id} style={{ display: "flex", gap: 12, padding: "12px 0", borderBottom: "1px solid var(--line)" }}>
+                        <History size={17} color="var(--teal)" style={{ flexShrink: 0, marginTop: 2 }} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14 }}>{titulo}</div>
+                          <div style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.55, marginTop: 2 }}>{detalhe}</div>
+                          <div style={{ fontSize: 12, color: "var(--ink-faint)", marginTop: 2 }}>{formatarDataHora(evento.criadoEm)}</div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { SobreApp } from "./SobreApp";
 import { PinSettings } from "./PinGate";
 import { signOutUser } from "../firebase";
 import { ehAdmin } from "../lib/assinatura";
+import { useConfirmacao } from "./ConfirmDialog";
 
 function exportarCSV(caderno, entries, cartoes) {
   const nomeCartao = Object.fromEntries(cartoes.map((c) => [c.id, c.nome]));
@@ -104,6 +105,7 @@ export default function CadernosBar({
   const [optMsg, setOptMsg] = useState(null);
   const [convite, setConvite] = useState(null); // { codigo, expiraEm, householdId }
   const [gerando, setGerando] = useState(false);
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
 
   const active = households.find((h) => h.id === householdId);
   const isOwner = active?.ownerId === user.uid;
@@ -131,6 +133,8 @@ export default function CadernosBar({
 
   async function handleCancelarConvite() {
     if (!conviteAtual) return;
+    const ok = await confirmar({ titulo: "Cancelar convite", mensagem: "Você está cancelando o convite deste caderno. Esse código deixa de funcionar e quem recebeu não consegue mais entrar com ele.", textoConfirmar: "Cancelar convite", perigo: true });
+    if (!ok) return;
     const r = await cancelarConvite(conviteAtual.codigo);
     if (r.ok) {
       setConvite(null);
@@ -214,7 +218,8 @@ export default function CadernosBar({
 
   async function handleLeave() {
     if (!active) return;
-    if (!window.confirm(`Sair de "${active.name}"? Os lançamentos continuam lá para as outras pessoas. Para voltar, você vai precisar do código de convite.`)) return;
+    const ok = await confirmar({ titulo: "Sair do caderno", mensagem: `Você está saindo de "${active.name}". Os lançamentos continuam lá para as outras pessoas. Para voltar, você vai precisar do código de convite.`, textoConfirmar: "Sair do caderno", perigo: true });
+    if (!ok) return;
     setBusy(true);
     const result = await leaveHousehold(active.id);
     setBusy(false);
@@ -224,7 +229,8 @@ export default function CadernosBar({
 
   async function handleRemoveMember(uid) {
     const nome = profiles[uid]?.name || "esta pessoa";
-    if (!window.confirm(`Tirar ${nome} deste caderno? Os lançamentos que essa pessoa fez continuam no caderno.`)) return;
+    const ok = await confirmar({ titulo: "Remover pessoa do caderno", mensagem: `Você está tirando ${nome} deste caderno. Os lançamentos que essa pessoa fez continuam no caderno, e ela deixa de ver e lançar aqui.`, textoConfirmar: "Remover", perigo: true });
+    if (!ok) return;
     const result = await removeMember(active.id, uid);
     if (!result.ok && result.message) setOptMsg({ ok: false, text: result.message });
   }
@@ -519,6 +525,7 @@ export default function CadernosBar({
           </div>
         </Dialog>
       )}
+      {elementoConfirmacao}
     </>
   );
 }

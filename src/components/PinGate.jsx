@@ -11,6 +11,7 @@ import {
   salvarPin,
 } from "../lib/pin";
 import { globalStyle, theme } from "../lib/theme";
+import { useConfirmacao } from "./ConfirmDialog";
 
 const AVISO = "O PIN protege o acesso pelo app neste aparelho. Sua conta Google continua sendo a chave principal da conta, então cuide bem dela também.";
 
@@ -186,6 +187,7 @@ function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
   const [confirmacao, setConfirmacao] = useState("");
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
 
   // Retorna true só se o PIN atual digitado confere. Sem PIN cadastrado,
   // não há o que conferir (cadastro inicial).
@@ -227,6 +229,8 @@ function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
   }
 
   async function remover() {
+    const ok = await confirmar({ titulo: "Remover PIN", mensagem: "Você está removendo o PIN de segurança. O caderno passa a abrir sem pedir o PIN neste aparelho. Você pode cadastrar um novo PIN depois, nas configurações.", textoConfirmar: "Remover PIN", perigo: true });
+    if (!ok) return;
     setErro(null);
     setOcupado(true);
     try {
@@ -257,6 +261,7 @@ function GerenciarPin({ user, temPin, admin, onMudou, onFechar }) {
         )}
         <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={onFechar}>Cancelar</button>
       </div>
+      {elementoConfirmacao}
     </form>
   );
 }
