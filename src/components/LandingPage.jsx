@@ -640,6 +640,30 @@ export default function LandingPage() {
               </ul>
               {botaoGoogle("Começar teste grátis")}
             </article>
+            <article className="lp-price">
+              <div style={{ fontWeight: 800 }}>Trimestral</div>
+              <div className="lp-price-value">R$ 24,75<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/3 meses</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado após o primeiro mês pago. Você paga 2 meses e meio e usa 3: R$ 24,75 em vez de R$ 29,70.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Recompensa de quem continua</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
+            <article className="lp-price">
+              <div style={{ fontWeight: 800 }}>Semestral</div>
+              <div className="lp-price-value">R$ 49,50<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/6 meses</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado após o primeiro mês pago. Você paga 5 meses e usa 6: R$ 49,50 em vez de R$ 59,40.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Recompensa de quem continua</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
             <article className="lp-price destaque">
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
                 <strong>Anual</strong>
@@ -668,11 +692,15 @@ export default function LandingPage() {
             </details>
             <details>
               <summary>Como funciona o teste de 7 dias?</summary>
-              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Dentro do app, um aviso mostra quantos dias faltam e fica mais visível nos últimos 2 dias, para o fim do teste não pegar você de surpresa. Se você não assinar, o acesso pausa no fim do período e seus dados continuam guardados para quando voltar.</p>
+              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Dentro do app, um aviso mostra quantos dias faltam e fica mais visível nos últimos 2 dias, para o fim do teste não pegar você de surpresa. Se você não assinar, o caderno entra em modo só leitura no fim do período: você continua vendo todos os seus dados, lançamentos, dívidas e gráficos, mas não lança, edita nem exclui nada até escolher um plano. Seus dados continuam guardados.</p>
             </details>
             <details>
               <summary>Como eu pago depois do teste?</summary>
-              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, o plano mensal custa R$ 9,90. Após o primeiro mês pago, o plano anual de R$ 99,90 é desbloqueado como recompensa, com 2 meses grátis em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado {PRAZO_LIBERACAO} após o envio. Quem já assina também é avisado dentro do app uma semana antes de o plano vencer, para renovar sem interrupção.</p>
+              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, o plano mensal custa R$ 9,90. Após o primeiro mês pago, os planos com desconto são desbloqueados como recompensa de quem continua: trimestral de R$ 24,75 por 3 meses, semestral de R$ 49,50 por 6 meses e anual de R$ 99,90 por 12 meses, com 2 meses grátis no anual em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado {PRAZO_LIBERACAO} após o envio. Quem já assina também é avisado dentro do app uma semana antes de o plano vencer, para renovar sem interrupção.</p>
+            </details>
+            <details>
+              <summary>O que acontece se meu plano vencer?</summary>
+              <p>Seu caderno entra em modo só leitura. Você entra, vê tudo, lançamentos, dívidas, contas e gráficos, e pode exportar seus dados, mas não lança, edita nem exclui nada. Para voltar a lançar, escolha um plano e pague via Pix ou resgate um código de liberação. Assim que o acesso é liberado, você volta a lançar sem sair e entrar de novo.</p>
             </details>
             <details>
               <summary>Posso apagar minha conta e meus dados?</summary>

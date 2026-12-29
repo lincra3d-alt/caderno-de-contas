@@ -9,6 +9,7 @@ import { bancoDoCartao, infoBanco, detectarBanco, bancosEmUso } from "../lib/ban
 import PagarDialog from "./PagarDialog";
 import { contaDoLimite } from "../lib/limite";
 import { useConfirmacao } from "./ConfirmDialog";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 // A coleção no banco continua se chamando "dividas" para aproveitar as regras
 // que já estão publicadas e não perder nada que já foi cadastrado.
@@ -25,6 +26,7 @@ export function faturaDoLancamento(entry) {
 }
 
 export default function CardsSection({ householdId, user, cards, entries, selectedMonth, onSelectEntry, bancoFiltro = null, titulo = "Meus cartões", mostrarLegado = true }) {
+  const somenteLeitura = useSomenteLeitura();
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [showForm, setShowForm] = useState(false);
   const [nome, setNome] = useState("");
@@ -55,6 +57,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
   async function salvarEdicao(e, card) {
     e.preventDefault();
+    if (somenteLeitura) return;
     if (!editForm.nome.trim()) return;
     const valor = parseFloat(String(editForm.limite).replace(",", "."));
     setBusy(true);
@@ -77,6 +80,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
   const legado = useMemo(() => (mostrarLegado ? cards.filter((c) => !c.tipo) : []), [cards, mostrarLegado]);
 
   async function handleCreate(e) {
+    if (somenteLeitura) return;
     e.preventDefault();
     const valor = parseFloat(String(limite).replace(",", "."));
     // Sem nome escrito, o cartão leva o nome do banco escolhido.
@@ -108,6 +112,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
   }
 
   async function handleDeleteCard(card) {
+    if (somenteLeitura) return;
     const ok = await confirmar({ titulo: "Excluir cartão", mensagem: `Você está excluindo o cartão "${card.nome}". Os lançamentos que você fez nele continuam no extrato, só deixam de ficar ligados a este cartão. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", card.id));
@@ -115,6 +120,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
   }
 
   async function handleDeleteLegado(item) {
+    if (somenteLeitura) return;
     const ok = await confirmar({ titulo: "Excluir conta a quitar", mensagem: `Você está excluindo "${item.desc}" da lista de contas a quitar. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", item.id));
@@ -130,6 +136,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
   }
 
   async function confirmarFatura(conta) {
+    if (somenteLeitura) return;
     setBusy(true);
     await Promise.all(
       faturaPagar.abertas.map((c) =>
@@ -159,6 +166,8 @@ export default function CardsSection({ householdId, user, cards, entries, select
           <div className="cdc-section-sub">Clique num cartão para ver a fatura do mês</div>
         </div>
         <button
+          disabled={somenteLeitura}
+          title={somenteLeitura ? "Modo só leitura" : undefined}
           onClick={() => setShowForm((s) => !s)}
           className="cdc-btn"
           style={{ display: "flex", alignItems: "center", gap: 4, border: "none", background: "none", color: "var(--ink)", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
@@ -311,7 +320,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
                 {!faturaPaga && (
                   <button
                     onClick={() => handlePagarFatura(card, compras)}
-                    disabled={busy}
+                    disabled={busy || somenteLeitura}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--income)", color: "#fff", padding: "7px 13px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
@@ -358,6 +367,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   <button
+                    disabled={somenteLeitura}
                     onClick={() => abrirEdicao(card)}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
@@ -365,6 +375,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
                     <Pencil size={14} /> Editar cartão
                   </button>
                   <button
+                    disabled={somenteLeitura}
                     onClick={() => handleDeleteCard(card)}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--expense)", padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
@@ -465,6 +476,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
                   </div>
                 </div>
                 <button
+                  disabled={somenteLeitura}
                   onClick={() => handleDeleteLegado(item)}
                   aria-label="Excluir"
                   className="cdc-btn"

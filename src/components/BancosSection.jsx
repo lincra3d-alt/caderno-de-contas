@@ -9,6 +9,7 @@ import CardsSection, { faturaDoLancamento } from "./CardsSection";
 import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { parseValorBR } from "../lib/quickParse";
 import { useConfirmacao } from "./ConfirmDialog";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 function hojeISO() {
   const d = new Date();
@@ -20,6 +21,7 @@ const pend = (e) => (e.status || "pago") === "pendente";
 // Visão das contas no estilo Open Finance: todos os bancos juntos, e cada
 // banco com os próprios cartões, empréstimos, cofrinhos e movimentos.
 export default function BancosSection({ householdId, user, debts, entries, selectedMonth, onSelectEntry, categories, addCategory }) {
+  const somenteLeitura = useSomenteLeitura();
   const [aberto, setAberto] = useState(() => localStorage.getItem("cdc-banco") || null);
   const [novoBanco, setNovoBanco] = useState(false);
   const [bancoTexto, setBancoTexto] = useState("");
@@ -34,6 +36,7 @@ export default function BancosSection({ householdId, user, debts, entries, selec
   }
 
   async function adicionarBanco(b) {
+    if (somenteLeitura) return;
     if (!bancos.some((x) => x.key === b.key)) {
       await addDoc(collection(db, "households", householdId, "dividas"), {
         tipo: "banco",
@@ -108,7 +111,7 @@ export default function BancosSection({ householdId, user, debts, entries, selec
           <h2 className="cdc-section-title">Minhas contas</h2>
           <div className="cdc-section-sub">Todos os seus bancos num lugar só. Clique num banco para ver só ele.</div>
         </div>
-        <button className="cdc-btn-primary" onClick={() => setNovoBanco((v) => !v)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <button className="cdc-btn-primary" disabled={somenteLeitura} title={somenteLeitura ? "Modo só leitura" : undefined} onClick={() => setNovoBanco((v) => !v)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <Plus size={15} /> Adicionar banco
         </button>
       </div>
@@ -226,6 +229,7 @@ const btnLink = { display: "flex", alignItems: "center", gap: 4, border: "none",
 const formBox = { border: "1px dashed var(--line)", borderRadius: 12, padding: 14, marginBottom: 12, background: "rgba(255,255,255,0.6)" };
 
 function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debts, entries, selectedMonth, onSelectEntry, categories, addCategory }) {
+  const somenteLeitura = useSomenteLeitura();
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [formEmp, setFormEmp] = useState(null);
   const [formCof, setFormCof] = useState(null);
@@ -246,6 +250,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
 
   async function criarEmprestimo(e) {
     e.preventDefault();
+    if (somenteLeitura) return;
     const valor = parseValorBR(formEmp.valor);
     const n = Math.max(1, Math.min(120, parseInt(formEmp.parcelas, 10) || 0));
     const pagas = Math.max(0, Math.min(n, parseInt(formEmp.pagas, 10) || 0));
@@ -287,6 +292,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function salvarSaldo(e, emp) {
+    if (somenteLeitura) return;
     e.preventDefault();
     const valor = parseValorBR(saldoEdit.valor);
     setBusy(true);
@@ -296,6 +302,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function excluirEmprestimo(emp) {
+    if (somenteLeitura) return;
     const abertas = entries.filter((e) => e.emprestimoId === emp.id && pend(e));
     const ok = await confirmar({ titulo: "Excluir empréstimo", mensagem: `Você está excluindo "${emp.nome}". As ${abertas.length} parcelas a pagar saem do caderno. As que já foram pagas ficam no histórico. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
@@ -304,6 +311,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function criarCofrinho(e) {
+    if (somenteLeitura) return;
     e.preventDefault();
     setBusy(true);
     await addDoc(col("dividas"), {
@@ -320,6 +328,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function moverCofrinho(e, cof) {
+    if (somenteLeitura) return;
     e.preventDefault();
     const valor = parseValorBR(movCof.valor);
     if (!valor) return;
@@ -344,12 +353,14 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function excluirCofrinho(cof) {
+    if (somenteLeitura) return;
     const ok = await confirmar({ titulo: "Excluir cofrinho", mensagem: `Você está excluindo o cofrinho "${cof.nome}". O que você guardou e resgatou continua no extrato. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", cof.id));
   }
 
   async function removerBanco() {
+    if (somenteLeitura) return;
     if (r.cards.length || r.emprestimos.length || r.cofrinhos.length) {
       window.alert("Este banco ainda tem cartões, empréstimos ou cofrinhos. Exclua esses itens primeiro.");
       return;
@@ -412,7 +423,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         titulo="Empréstimos"
         sub="As parcelas entram como contas a pagar, uma em cada mês"
         acao={
-          <button style={btnLink} onClick={() => setFormEmp(formEmp ? null : { nome: "", valor: "", parcelas: "", pagas: "", data: hojeISO(), saldo: "" })}>
+          <button disabled={somenteLeitura} style={btnLink} onClick={() => setFormEmp(formEmp ? null : { nome: "", valor: "", parcelas: "", pagas: "", data: hojeISO(), saldo: "" })}>
             <Plus size={14} /> Novo empréstimo
           </button>
         }
@@ -489,7 +500,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                       <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>Saldo devedor</span>
                       <input className="cdc-input mono" autoFocus inputMode="decimal" placeholder="principal restante" value={saldoEdit.valor} onChange={(e) => setSaldoEdit({ ...saldoEdit, valor: e.target.value })} style={{ flex: "1 1 120px" }} />
                       <button type="submit" disabled={busy} className="cdc-btn-primary" style={{ padding: "8px 12px" }}>Salvar</button>
-                      <button type="button" onClick={() => setSaldoEdit(null)} className="cdc-btn-ghost">Cancelar</button>
+                      <button type="button" disabled={somenteLeitura} onClick={() => setSaldoEdit(null)} className="cdc-btn-ghost">Cancelar</button>
                     </form>
                   ) : (
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 10 }}>
@@ -497,7 +508,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                         Saldo devedor (principal restante){" "}
                         <strong className="mono" style={{ color: "var(--ink)" }}>{Number(emp.saldoDevedor) > 0 ? formatBRL(emp.saldoDevedor) : "não informado"}</strong>
                       </span>
-                      <button type="button" onClick={() => setSaldoEdit({ id: emp.id, valor: Number(emp.saldoDevedor) > 0 ? String(emp.saldoDevedor).replace(".", ",") : "" })} style={{ ...btnLink, fontSize: 11 }}>
+                      <button type="button" disabled={somenteLeitura} onClick={() => setSaldoEdit({ id: emp.id, valor: Number(emp.saldoDevedor) > 0 ? String(emp.saldoDevedor).replace(".", ",") : "" })} style={{ ...btnLink, fontSize: 11 }}>
                         <Pencil size={12} /> {Number(emp.saldoDevedor) > 0 ? "Atualizar" : "Informar"}
                       </button>
                     </div>
@@ -505,7 +516,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                   {parcelas.map((p) => (
                     <Movimento key={p.id} e={p} onClick={() => onSelectEntry(p)} />
                   ))}
-                  <button onClick={() => excluirEmprestimo(emp)} className="cdc-btn-ghost" style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6, color: "var(--expense)" }}>
+                  <button disabled={somenteLeitura} onClick={() => excluirEmprestimo(emp)} className="cdc-btn-ghost" style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6, color: "var(--expense)" }}>
                     <Trash2 size={14} /> Excluir empréstimo
                   </button>
                 </div>
@@ -520,7 +531,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         titulo="Cofrinhos"
         sub="Dinheiro guardado neste banco"
         acao={
-          <button style={btnLink} onClick={() => setFormCof(formCof ? null : { nome: "", meta: "", saldo: "" })}>
+          <button disabled={somenteLeitura} style={btnLink} onClick={() => setFormCof(formCof ? null : { nome: "", meta: "", saldo: "" })}>
             <Plus size={14} /> Novo cofrinho
           </button>
         }
@@ -560,7 +571,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                     </span>
                     <div style={{ fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cof.nome}</div>
                   </div>
-                  <button onClick={() => excluirCofrinho(cof)} aria-label="Excluir cofrinho" style={{ border: "none", background: "none", cursor: "pointer", color: "var(--ink-faint)", display: "flex" }}>
+                  <button disabled={somenteLeitura} onClick={() => excluirCofrinho(cof)} aria-label="Excluir cofrinho" style={{ border: "none", background: "none", cursor: "pointer", color: "var(--ink-faint)", display: "flex" }}>
                     <Trash2 size={14} />
                   </button>
                 </div>
@@ -582,8 +593,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                   </form>
                 ) : (
                   <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
-                    <button className="cdc-btn-ghost" style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "guardar", valor: "" })}>Guardar</button>
-                    <button className="cdc-btn-ghost" style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "resgatar", valor: "" })} disabled={saldo <= 0}>Resgatar</button>
+                    <button className="cdc-btn-ghost" disabled={somenteLeitura} style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "guardar", valor: "" })}>Guardar</button>
+                    <button className="cdc-btn-ghost" style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "resgatar", valor: "" })} disabled={somenteLeitura || saldo <= 0}>Resgatar</button>
                   </div>
                 )}
               </div>
@@ -604,7 +615,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         )}
       </Secao>
 
-      <button onClick={removerBanco} style={{ ...btnLink, color: "var(--ink-faint)" }}>
+      <button disabled={somenteLeitura} onClick={removerBanco} style={{ ...btnLink, color: "var(--ink-faint)" }}>
         <Trash2 size={13} /> Remover {banco.nome} das contas
       </button>
       {elementoConfirmacao}

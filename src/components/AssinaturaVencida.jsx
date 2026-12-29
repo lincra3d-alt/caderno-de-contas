@@ -30,7 +30,7 @@ export default function AssinaturaVencida({ user, assinante, status, error }) {
           <p style={{ color: "var(--ink-soft)", fontSize: 16, lineHeight: 1.65, margin: "0 0 8px" }}>
             {bloqueado
               ? "Conta bloqueada só o suporte regulariza. Código de liberação é para acesso vencido e não desbloqueia esta conta. Seus dados continuam guardados."
-              : "Seus dados continuam guardados. Para voltar a usar o Caderno de Contas, escolha um plano e pague via Pix, ou resgate um código de liberação."}
+              : "Seus dados continuam guardados e você pode ver tudo no caderno em modo só leitura. Para voltar a lançar, escolha um plano e pague via Pix, ou resgate um código de liberação."}
           </p>
           {(assinante?.pagoAte || assinante?.testeAte) && !bloqueado && (
             <p style={{ color: "var(--ink-faint)", fontSize: 13, margin: "0 0 24px" }}>

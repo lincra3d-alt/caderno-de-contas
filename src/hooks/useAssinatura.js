@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { doc, getDoc, onSnapshot, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
-import { DIAS_TESTE, acessoLiberado, ehAdmin, idEventoCadastro, proximoVencimentoAcesso, statusAssinatura } from "../lib/assinatura";
+import { DIAS_TESTE, acessoLiberado, ehAdmin, idEventoCadastro, podeVerCaderno, proximoVencimentoAcesso, somenteLeitura, statusAssinatura } from "../lib/assinatura";
 import { montarEventoHistorico, refHistorico } from "../lib/historico";
 
 // Cria o documento inicial no primeiro acesso, junto com o evento de
@@ -11,8 +11,11 @@ import { montarEventoHistorico, refHistorico } from "../lib/historico";
 //
 // Fechamento na hora do vencimento: com o app aberto, quando o
 // acesso total acaba (teste, plano, cortesia curta ou código), o
-// status é recalculado no instante do término e a pessoa cai para a
-// tela de acesso vencido sem precisar atualizar a página. O timer é
+// status é recalculado no instante do término e a pessoa entra em
+// modo só leitura sem precisar atualizar a página: continua vendo
+// tudo, mas não grava nada até pagar um plano ou resgatar código.
+// Quem renova ou é liberado volta a gravar na hora, pelo mesmo
+// acompanhamento em tempo real, sem sair e entrar. O timer é
 // reagendado a cada mudança do assinante, então quem renova ou é
 // liberado nesse meio tempo não é derrubado: antes de bloquear, o
 // estado mais recente é relido pelo novo agendamento. Voltar para a
@@ -157,6 +160,8 @@ export function useAssinatura(user) {
     agora,
     status: ehAdmin(user) ? "admin" : statusAssinatura(assinante, agora),
     liberado: acessoLiberado(user, assinante, agora),
+    somenteLeitura: somenteLeitura(user, assinante, agora),
+    podeVer: podeVerCaderno(user, assinante, agora),
     admin: ehAdmin(user),
   };
 }

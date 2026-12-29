@@ -34,6 +34,7 @@ import { useAssinatura } from "./hooks/useAssinatura";
 import { usePin } from "./hooks/usePin";
 import PinGate, { PinBanner } from "./components/PinGate";
 import AssinaturaBanner from "./components/AssinaturaBanner";
+import { ProvedorSomenteLeitura } from "./components/SomenteLeitura";
 import { useConfirmacao } from "./components/ConfirmDialog";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
@@ -201,6 +202,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [saldoAberto, setSaldoAberto] = useState(false);
   const [faturaPagar, setFaturaPagar] = useState(null); // { cartao, mes, abertas, total }
   const [confirmar, elementoConfirmacao] = useConfirmacao();
+  // Modo só leitura no vencimento: vê tudo, não grava nada. O sinal
+  // desce para as telas filhas pelo ProvedorSomenteLeitura e fecha os
+  // handlers daqui; a trava no banco fica nas regras completas.
+  const somenteLeitura = Boolean(assinatura?.somenteLeitura);
 
   function trocarAba(key) {
     setAba(key);
@@ -285,6 +290,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Grava um plano do salário (adiantamentos e líquidos) num lote só.
   // Adiantamento tem id fixo, então gravar duas vezes não duplica.
   async function aplicarPlanoSalario(plano) {
+    if (somenteLeitura) return;
     const col = collection(db, "households", householdId, "lancamentos");
     const ops = [
       ...plano.criar.map((c) => (lote) => lote.set(doc(col, c.id), c.dados)),
@@ -310,7 +316,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const sincronizandoSalario = useRef(false);
   const rodadasSalario = useRef([]);
   useEffect(() => {
-    if (!householdId || loading || sincronizandoSalario.current) return;
+    if (!householdId || loading || somenteLeitura || sincronizandoSalario.current) return;
     const grupos = {};
     entries.forEach((e) => {
       if (e.recurringGroupId && e.type === "receita") (grupos[e.recurringGroupId] ||= []).push(e);
@@ -611,6 +617,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   );
 
   async function handleAddCategory() {
+    if (somenteLeitura) return;
     if (!newCategoryName.trim()) return;
     await addCategory(newCategoryName);
     setCategory(newCategoryName.trim());
@@ -645,6 +652,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   function pedirRegra(descricao, categoria) {
+    if (somenteLeitura) return;
     const chave = chaveRegra(descricao);
     if (!chave || !categoria || !saveRule || regras[chave] === categoria) return;
     const nome = descricao.replace(/\s*\(\d+\/\d+\)\s*$/, "");
@@ -653,6 +661,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Pagar a fatura: todas as compras do cartão naquele mês ficam pagas de uma vez.
   async function pagarFatura(cartao, mes) {
+    if (somenteLeitura) return false;
     if (!householdId || !cartao) return false;
     const abertas = entries.filter(
       (e) => e.cardId === cartao.id && e.type === "despesa" && mesDoLancamento(e) === mes && (e.status || "pago") === "pendente"
@@ -666,6 +675,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Confirma o pagamento da fatura. A conta escolhida é de onde o dinheiro
   // saiu, e é ela que perde saldo.
   async function confirmarFatura(conta) {
+    if (somenteLeitura) return;
     if (!faturaPagar) return;
     try {
       await Promise.all(
@@ -686,6 +696,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function salvarLancamento(d) {
+    if (somenteLeitura) return false;
     const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, fimRecorrencia: fimRec = "", regraDia = null, targets = [householdId], extras = {} } = d;
     const noCartao = tipo === "despesa" && cartaoId && cartoes.some((c) => c.id === cartaoId);
     const status = tipo === "despesa" ? (pago && !noCartao ? "pago" : "pendente") : "pago";
@@ -793,6 +804,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   async function handleAdd(e) {
     e.preventDefault();
+    if (somenteLeitura) return;
     const value = parseValorBR(amount);
     if (!desc.trim() || !value || value <= 0 || !householdId) return;
     const dados = {
@@ -864,6 +876,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Cada pessoa da divisão vira uma entrada a receber, ligada à compra.
   async function salvarDivisao(d, pessoas, itensDivisao = []) {
+    if (somenteLeitura) return false;
     const noCartao = Boolean(d.cardId);
     try {
       await Promise.all(
@@ -904,6 +917,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // nome da pessoa: quem continua é atualizado, quem entrou é criado e quem
   // saiu é apagado. Editar de novo nunca duplica o recebível.
   async function salvarDivisaoDetalhe(entry, divisao) {
+    if (somenteLeitura) return false;
     if (!householdId || entry.type !== "despesa") return false;
     const pessoas = pessoasValidas(divisao, entry.amount);
     const dosOutros = pessoas.reduce((s, p) => s + p.total, 0);
@@ -974,6 +988,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Grava as linhas revisadas do extrato. Conta corrente entra paga; fatura de
   // cartão entra a pagar, na fatura do mês certo pelo dia de fechamento.
   async function handleImport(linhas, { cardId: cartaoId, arquivo }) {
+    if (somenteLeitura) return false;
     if (!householdId || !linhas.length) return 0;
     const cartao = cartaoId ? cartoes.find((c) => c.id === cartaoId) : null;
     try {
@@ -1086,6 +1101,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function salvarRapido(r) {
+    if (somenteLeitura) return false;
     if (!householdId) return false;
     if (r.repeticao === "unica" && !confirmarSeRepetido(r)) return false;
     if (r.nota && r.repeticao === "unica") r = { ...r, extras: extrasDaNota(r.nota) };
@@ -1120,6 +1136,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // chama com jaConfirmado para não perguntar duas vezes. A lixeira
   // da lista chama sem confirmar e o modal aparece aqui.
   async function handleDelete(id, escopo = "este", jaConfirmado = false) {
+    if (somenteLeitura) return;
     if (!householdId) return;
     const alvo = entries.find((e) => e.id === id);
     if (!jaConfirmado) {
@@ -1178,6 +1195,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Liga, muda ou desliga adiantamento e descontos de uma entrada fixa que já
   // existe. Reaproveita os meses dela: nada de criar outra entrada.
   async function handleSalvarSalario(entry, cfg) {
+    if (somenteLeitura) return;
     if (!householdId || !entry.recurringGroupId) return;
     const grupo = grupoDe(entry);
     const config = { ...cfg, atualizadoEm: Date.now() };
@@ -1192,6 +1210,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Muda o dia de recebimento de uma entrada fixa que já existe, deste mês
   // em diante. Os meses que ainda não chegaram ficam "a receber".
   async function handleMudarRegra(entry, regra, dia) {
+    if (somenteLeitura) return;
     if (!householdId || !entry.recurringGroupId) return;
     const hoje = hojeISO();
     const mesAtual = mesDeHoje();
@@ -1216,6 +1235,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Encerra uma despesa fixa: apaga deste mês em diante e mantém o histórico.
   async function handleEndRecurring(entry) {
+    if (somenteLeitura) return;
     if (!householdId || !entry.recurringGroupId) return;
     const futuras = entries.filter(
       (e) => e.recurringGroupId === entry.recurringGroupId && e.date >= entry.date
@@ -1240,6 +1260,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Lança mais meses de uma despesa fixa que está chegando ao fim.
   async function handleExtendRecurring(entry) {
+    if (somenteLeitura) return;
     if (!householdId || !entry.recurringGroupId) return;
     const grupo = entries.filter((e) => e.recurringGroupId === entry.recurringGroupId);
     if (grupo.length === 0) return;
@@ -1301,6 +1322,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Converte um lançamento (avulso ou parcelado) em despesa fixa.
   async function handleConvertToFixed(entry) {
+    if (somenteLeitura) return;
     if (!householdId) return;
     const base = entry.desc.replace(/\s*\(\d+\/\d+\)$/, "");
     try {
@@ -1349,6 +1371,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function handleUpdate(id, changes, escopo = "este") {
+    if (somenteLeitura) return;
     if (!householdId) return;
     const alvo = entries.find((e) => e.id === id);
     if (!alvo) return;
@@ -1439,6 +1462,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function handleTogglePaid(id, newStatus, pagoDe = "") {
+    if (somenteLeitura) return;
     if (!householdId) return;
     try {
       // Guarda o dia em que foi pago ou recebido: é esse dia que mexe no
@@ -1486,6 +1510,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const iMes = availableMonths.indexOf(selectedMonth);
 
   return (
+    <ProvedorSomenteLeitura ativo={somenteLeitura}>
     <div className="cdc-shell" style={{ ...theme, fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", fontSize: 14, background: "var(--paper)", color: "var(--ink)" }}>
       <style>{globalStyle}</style>
 
@@ -1512,7 +1537,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         navItems={navItems}
         aba={aba}
         onTab={trocarAba}
-        onImportar={() => setImportAberto(true)}
+        onImportar={() => { if (!somenteLeitura) setImportAberto(true); }}
         mobileOpen={menuAberto}
         onCloseMobile={() => setMenuAberto(false)}
         assinatura={assinatura}
@@ -1583,7 +1608,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               )}
 
               {aba !== "lancar" && (
-                <button className="cdc-btn-primary cdc-hide-sm" onClick={() => trocarAba("lancar")}>
+                <button className="cdc-btn-primary cdc-hide-sm" disabled={somenteLeitura} title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a lançar" : undefined} onClick={() => trocarAba("lancar")}>
                   <Plus size={16} /> Novo lançamento
                 </button>
               )}
@@ -1623,7 +1648,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           <>
             {aba === "caderno" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => setImportAberto(true)} />
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => { if (!somenteLeitura) setImportAberto(true); }} />
 
             <div className="cdc-kpis">
               <div className="cdc-card cdc-kpi" style={{ background: "var(--ink)", borderColor: "var(--ink)", color: "var(--cream)" }}>
@@ -1725,7 +1750,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                       </div>
                     </div>
                     <strong className="mono" style={{ color: "var(--income)" }}>{hideBalance ? "R$ ••••" : formatBRL(e.amount)}</strong>
-                    <button className="cdc-btn-primary" onClick={() => handleTogglePaid(e.id, "pago")} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--income)" }}>
+                    <button className="cdc-btn-primary" disabled={somenteLeitura} onClick={() => handleTogglePaid(e.id, "pago")} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--income)" }}>
                       <CheckCircle2 size={14} /> Já caiu
                     </button>
                     <button className="cdc-btn-ghost" onClick={() => setSelectedEntry(e)} style={{ fontSize: 12 }}>Caiu outro valor</button>
@@ -1771,7 +1796,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
             {aba === "lancar" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => setImportAberto(true)} autoFocus />
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => { if (!somenteLeitura) setImportAberto(true); }} autoFocus />
             {lancadoMsg && (
               <div className="cdc-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 16px", marginBottom: 16, fontSize: 14, color: "var(--income)", borderColor: "rgba(31,138,99,0.3)", background: "rgba(31,138,99,0.06)" }}>
                 <span style={{ display: "flex", alignItems: "center", gap: 8 }}><CheckCircle size={16} /> {lancadoMsg}</span>
@@ -1781,6 +1806,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               </div>
             )}
             <form onSubmit={handleAdd} className="cdc-card" style={{ padding: 0, marginBottom: 24 }}>
+              <fieldset disabled={somenteLeitura} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }}>
               <div style={{ padding: "20px 24px", borderBottom: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <div>
                   <h2 className="cdc-section-title">O que você quer registrar?</h2>
@@ -2189,6 +2215,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                   <Plus size={16} /> Lançar
                 </button>
               </div>
+              </fieldset>
             </form>
             </>
             )}
@@ -2211,9 +2238,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
                 <div>
                   <h2 className="cdc-section-title">Extrato{viewMode === "meu" ? " · só o seu" : ""}</h2>
-                  <div className="cdc-section-sub">Clique num lançamento para ver detalhes, editar ou marcar como pago.</div>
+                  <div className="cdc-section-sub">{somenteLeitura ? "Modo só leitura: clique num lançamento para ver os detalhes." : "Clique num lançamento para ver detalhes, editar ou marcar como pago."}</div>
                 </div>
-                <button className="cdc-btn-ghost" onClick={() => setImportAberto(true)}>
+                <button className="cdc-btn-ghost" disabled={somenteLeitura} title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a lançar" : undefined} onClick={() => setImportAberto(true)}>
                   <Upload size={14} /> Importar extrato
                 </button>
                 {!termoBusca && monthEntries.length > 0 && (() => {
@@ -2445,6 +2472,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                           {e.type === "receita" ? "+" : "−"} {formatBRL(e.amount)}
                         </div>
 
+                        {!somenteLeitura && (
                         <button
                           onClick={(ev) => { ev.stopPropagation(); handleDelete(e.id); }}
                           className="cdc-del"
@@ -2453,6 +2481,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                         >
                           <Trash2 size={14} />
                         </button>
+                        )}
                       </div>
                     );
                   })}
@@ -2556,6 +2585,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       )}
       {elementoConfirmacao}
     </div>
+    </ProvedorSomenteLeitura>
   );
 }
 
@@ -2574,7 +2604,9 @@ function AuthenticatedApp() {
   const assinatura = useAssinatura(user || null);
   const pin = usePin(user || null, assinatura.admin);
   const rotaAdmin = typeof window !== "undefined" && /^\/admin\/?$/.test(window.location.pathname);
-  const podeCarregarCaderno = Boolean(user && assinatura.liberado && !rotaAdmin && !pin.loading && !pin.bloqueadoPorErro && !pin.precisaCadastrar && !pin.precisaDesbloquear);
+  // Vencido também carrega o caderno, em modo só leitura. Bloqueado
+  // e sem cadastro continuam fora, sem ver dados.
+  const podeCarregarCaderno = Boolean(user && assinatura.podeVer && !rotaAdmin && !pin.loading && !pin.bloqueadoPorErro && !pin.precisaCadastrar && !pin.precisaDesbloquear);
   const {
     householdId,
     households,
@@ -2594,7 +2626,7 @@ function AuthenticatedApp() {
     addCategory,
     regras,
     saveRule,
-  } = useHousehold(podeCarregarCaderno ? user : null);
+  } = useHousehold(podeCarregarCaderno ? user : null, { somenteLeitura: assinatura.somenteLeitura });
 
   useEffect(() => {
     const unsubscribe = watchAuthState((u) => setUser(u));
@@ -2643,7 +2675,7 @@ function AuthenticatedApp() {
     return <AdminAssinantes />;
   }
 
-  if (!assinatura.liberado) {
+  if (!assinatura.podeVer) {
     return <AssinaturaVencida user={user} assinante={assinatura.assinante} status={assinatura.status} error={assinatura.error} />;
   }
 
@@ -2676,7 +2708,7 @@ function AuthenticatedApp() {
       temPin={pin.temPin}
       onPinMudou={pin.recarregar}
     />
-    {!assinatura.admin && (
+    {!assinatura.admin && !assinatura.somenteLeitura && (
       <PinBanner user={user} temPin={pin.temPin} onMudou={pin.recarregar} />
     )}
     </>

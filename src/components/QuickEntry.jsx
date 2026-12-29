@@ -9,11 +9,13 @@ import { infoBanco } from "../lib/bancos";
 import { fraseDoDocumento } from "../lib/notaFiscal";
 import { pistaDaAtividade } from "../lib/qrNota";
 import LerNotaDialog from "./LerNotaDialog";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 const EXEMPLOS = ["almoço 45 no crédito nubank", "geladeira 280 parcela 5 de 10 nubank", "mercado 80 no débito itaú", "recebi salário 3200 no itaú", "guardei 200 no cofrinho nubank", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
 
 // Lançamento em uma linha: a pessoa escreve ou fala e o app preenche o resto.
 export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos = [], regras, onSave, onDetalhar, onImportarExtrato, autoFocus = false }) {
+  const somenteLeitura = useSomenteLeitura();
   const [texto, setTexto] = useState("");
   const [ouvindo, setOuvindo] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -128,6 +130,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
 
   async function salvar(e) {
     e?.preventDefault();
+    if (somenteLeitura) return;
     if (!r?.valido || salvando) return;
     setSalvando(true);
     const comNota = nota ? { ...r, nota } : r;
@@ -150,12 +153,13 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
 
   return (
     <form onSubmit={salvar} className="cdc-card" style={{ padding: "18px 20px", marginBottom: 20 }}>
+      <fieldset disabled={somenteLeitura} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <span style={{ width: 26, height: 26, borderRadius: 8, background: "var(--teal-soft)", color: "var(--teal)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
           <Zap size={15} />
         </span>
         <h2 className="cdc-section-title">Lançamento rápido</h2>
-        <span className="cdc-hide-sm" style={{ fontSize: 12, color: "var(--ink-faint)" }}>escreva ou fale do jeito que você falaria</span>
+        <span className="cdc-hide-sm" style={{ fontSize: 12, color: "var(--ink-faint)" }}>{somenteLeitura ? "modo só leitura, escolha um plano ou resgate um código para voltar a lançar" : "escreva ou fale do jeito que você falaria"}</span>
       </div>
 
       <div style={{ display: "flex", gap: 8 }}>
@@ -330,6 +334,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
           }}
         />
       )}
+      </fieldset>
     </form>
   );
 }

@@ -7,6 +7,7 @@ import { PinSettings } from "./PinGate";
 import { signOutUser } from "../firebase";
 import { ehAdmin } from "../lib/assinatura";
 import { useConfirmacao } from "./ConfirmDialog";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 function exportarCSV(caderno, entries, cartoes) {
   const nomeCartao = Object.fromEntries(cartoes.map((c) => [c.id, c.nome]));
@@ -106,6 +107,7 @@ export default function CadernosBar({
   const [convite, setConvite] = useState(null); // { codigo, expiraEm, householdId }
   const [gerando, setGerando] = useState(false);
   const [confirmar, elementoConfirmacao] = useConfirmacao();
+  const somenteLeitura = useSomenteLeitura();
 
   const active = households.find((h) => h.id === householdId);
   const isOwner = active?.ownerId === user.uid;
@@ -123,6 +125,7 @@ export default function CadernosBar({
   const conviteAtual = convite && convite.householdId === householdId ? convite : null;
 
   async function handleGerarConvite() {
+    if (somenteLeitura) return;
     setGerando(true);
     setOptMsg(null);
     const r = await criarConvite(householdId);
@@ -132,6 +135,7 @@ export default function CadernosBar({
   }
 
   async function handleCancelarConvite() {
+    if (somenteLeitura) return;
     if (!conviteAtual) return;
     const ok = await confirmar({ titulo: "Cancelar convite", mensagem: "Você está cancelando o convite deste caderno. Esse código deixa de funcionar e quem recebeu não consegue mais entrar com ele.", textoConfirmar: "Cancelar convite", perigo: true });
     if (!ok) return;
@@ -155,6 +159,7 @@ export default function CadernosBar({
 
   async function handleJoin(e) {
     e.preventDefault();
+    if (somenteLeitura) return;
     setJoining(true);
     setJoinMsg(null);
     const result = await joinHousehold(code);
@@ -173,6 +178,7 @@ export default function CadernosBar({
   }
 
   async function handleCreate() {
+    if (somenteLeitura) return;
     const name = window.prompt("Nome do novo caderno (ex: Pessoal, Casa, Viagem):", "Meu caderno pessoal");
     if (name === null) return;
     setCreating(true);
@@ -183,6 +189,7 @@ export default function CadernosBar({
   }
 
   function handleRename() {
+    if (somenteLeitura) return;
     if (!active) return;
     const name = window.prompt("Novo nome do caderno:", active.name);
     if (name === null || !name.trim()) return;
@@ -200,6 +207,7 @@ export default function CadernosBar({
   }
 
   async function handleDelete() {
+    if (somenteLeitura) return;
     if (!active) return;
     const typed = window.prompt(
       `Excluir "${active.name}" apaga os ${entries.length} lançamentos e os cartões dele, para todas as pessoas do caderno. Não dá para desfazer.\n\nPara confirmar, digite o nome do caderno:`
@@ -217,6 +225,7 @@ export default function CadernosBar({
   }
 
   async function handleLeave() {
+    if (somenteLeitura) return;
     if (!active) return;
     const ok = await confirmar({ titulo: "Sair do caderno", mensagem: `Você está saindo de "${active.name}". Os lançamentos continuam lá para as outras pessoas. Para voltar, você vai precisar do código de convite.`, textoConfirmar: "Sair do caderno", perigo: true });
     if (!ok) return;
@@ -228,6 +237,7 @@ export default function CadernosBar({
   }
 
   async function handleRemoveMember(uid) {
+    if (somenteLeitura) return;
     const nome = profiles[uid]?.name || "esta pessoa";
     const ok = await confirmar({ titulo: "Remover pessoa do caderno", mensagem: `Você está tirando ${nome} deste caderno. Os lançamentos que essa pessoa fez continuam no caderno, e ela deixa de ver e lançar aqui.`, textoConfirmar: "Remover", perigo: true });
     if (!ok) return;
@@ -303,7 +313,7 @@ export default function CadernosBar({
               {h.members.length > 1 && <span className="cdc-nav-count">{h.members.length} pessoas</span>}
             </button>
           ))}
-          <button className="cdc-nav-item" onClick={handleCreate} disabled={creating} style={{ color: "rgba(241,250,238,0.5)" }}>
+          <button className="cdc-nav-item" onClick={handleCreate} disabled={creating || somenteLeitura} title={somenteLeitura ? "Modo só leitura" : undefined} style={{ color: "rgba(241,250,238,0.5)" }}>
             <Plus size={16} /> Novo caderno
           </button>
 
@@ -399,7 +409,7 @@ export default function CadernosBar({
                   </div>
                   {dono && <span className="cdc-badge">Dono</span>}
                   {isOwner && !dono && (
-                    <button onClick={() => handleRemoveMember(uid)} className="cdc-btn-ghost" style={{ color: "var(--expense)" }}>
+                    <button disabled={somenteLeitura} onClick={() => handleRemoveMember(uid)} className="cdc-btn-ghost" style={{ color: "var(--expense)" }}>
                       <UserMinus size={14} /> Remover
                     </button>
                   )}
@@ -424,14 +434,14 @@ export default function CadernosBar({
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 8, fontSize: 12, color: "var(--ink-soft)" }}>
                 <span>Vale até {new Date(conviteAtual.expiraEm).toLocaleDateString("pt-BR")}. Mande só para quem você confia.</span>
-                <button onClick={handleCancelarConvite} className="cdc-btn-ghost" style={{ color: "var(--expense)", padding: "4px 8px", fontSize: 12 }}>
+                <button disabled={somenteLeitura} onClick={handleCancelarConvite} className="cdc-btn-ghost" style={{ color: "var(--expense)", padding: "4px 8px", fontSize: 12 }}>
                   Cancelar convite
                 </button>
               </div>
             </div>
           ) : (
             <div style={{ marginBottom: 20 }}>
-              <button onClick={handleGerarConvite} disabled={gerando} className="cdc-btn-primary">
+              <button onClick={handleGerarConvite} disabled={gerando || somenteLeitura} className="cdc-btn-primary">
                 <Plus size={14} /> {gerando ? "Gerando..." : "Gerar código de convite"}
               </button>
               <p style={{ fontSize: 12, color: "var(--ink-soft)", margin: "8px 0 0" }}>O código vale por 7 dias e pode ser cancelado a qualquer momento.</p>
@@ -441,8 +451,8 @@ export default function CadernosBar({
           <form onSubmit={handleJoin}>
             <label className="cdc-label">Recebeu um código? Entre em outro caderno</label>
             <div style={{ display: "flex", gap: 8 }}>
-              <input type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ex.: K7QM4XPA" className="cdc-input code" style={{ flex: 1, fontSize: 13 }} />
-              <button type="submit" disabled={joining} className="cdc-btn-primary">
+              <input disabled={somenteLeitura} type="text" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ex.: K7QM4XPA" className="cdc-input code" style={{ flex: 1, fontSize: 13 }} />
+              <button type="submit" disabled={joining || somenteLeitura} className="cdc-btn-primary">
                 Entrar
               </button>
             </div>
@@ -462,7 +472,7 @@ export default function CadernosBar({
             Caderno atual
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 10 }}>
-            <button onClick={handleRename} className="cdc-btn" style={optionBtn(false, false)}>
+            <button disabled={somenteLeitura} onClick={handleRename} className="cdc-btn" style={optionBtn(false, somenteLeitura)}>
               <Pencil size={17} />
               <div>
                 Renomear caderno
@@ -484,7 +494,7 @@ export default function CadernosBar({
               </div>
             </button>
             {isOwner ? (
-              <button onClick={handleDelete} disabled={busy || isLast} className="cdc-btn" style={optionBtn(true, busy || isLast)}>
+              <button onClick={handleDelete} disabled={busy || isLast || somenteLeitura} className="cdc-btn" style={optionBtn(true, busy || isLast)}>
                 <Trash2 size={17} />
                 <div>
                   Excluir caderno
@@ -492,7 +502,7 @@ export default function CadernosBar({
                 </div>
               </button>
             ) : (
-              <button onClick={handleLeave} disabled={busy} className="cdc-btn" style={optionBtn(true, busy)}>
+              <button onClick={handleLeave} disabled={busy || somenteLeitura} className="cdc-btn" style={optionBtn(true, busy)}>
                 <LogOut size={17} />
                 <div>
                   Sair do caderno
@@ -515,12 +525,14 @@ export default function CadernosBar({
                 admin={assinatura.admin}
               />
             )}
-            <PinSettings
-              user={user}
-              temPin={Boolean(temPin)}
-              admin={Boolean(assinatura?.admin)}
-              onMudou={onPinMudou}
-            />
+            {!somenteLeitura && (
+              <PinSettings
+                user={user}
+                temPin={Boolean(temPin)}
+                admin={Boolean(assinatura?.admin)}
+                onMudou={onPinMudou}
+              />
+            )}
             <SobreApp />
           </div>
         </Dialog>

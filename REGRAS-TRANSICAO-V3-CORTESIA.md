@@ -130,3 +130,39 @@ Ordem para publicar a v4:
    evento de exclusão.
 6. Se algo der errado, voltar para a cópia da v3 e investigar antes
    de tentar de novo.
+
+## Transição v5: planos trimestral e semestral
+
+A v4 foi publicada em 29/12/2026 e o site atual foi conferido
+funcionando. A v5 está preparada no arquivo completo
+`firestore-transicao-v5.rules.txt` (366 linhas), gerada a partir da
+v4 publicada, e ainda não foi publicada.
+
+A v5 só amplia os nomes de plano aceitos para incluir `trimestral` e
+`semestral` em quatro lugares: preservação do plano pago no resgate
+de código, lista de planos do update do administrador, coerência de
+`acessoPago` e lista de planos do histórico. Sem a v5, liberar
+trimestral ou semestral pelo painel na prévia é recusado pelo banco,
+porque a v4 só conhece mensal e anual.
+
+Publicar a v5 antes do site novo não quebra o site atual: ela continua
+sem exigir assinatura para abrir os cadernos e não muda o acesso de
+ninguém. A trava do modo só leitura no banco, leitura para quem
+venceu sem estar bloqueado e gravação só com assinatura vigente,
+fica nas regras completas (`firestore.rules`), que entram junto com
+o site novo, nunca antes.
+
+Ordem para publicar a v5:
+
+1. Guardar cópia da v4 que está valendo, como caminho de volta.
+2. Revisar o arquivo completo da v5 comparando com a v4: só o
+   cabeçalho e as listas de planos mudam.
+3. Colar o arquivo inteiro em Firebase > Firestore > Regras,
+   substituindo tudo, e publicar.
+4. Conferir o site atual abrindo o caderno e salvando um lançamento.
+5. Na prévia atualizada, testar com conta de teste: liberar
+   trimestral e semestral pelo painel, conferir dias, valor de
+   referência, histórico e receita, e resgatar código com trecho pago
+   trimestral ou semestral vigente sem perder o plano.
+6. Se algo der errado, voltar para a cópia da v4 e investigar antes
+   de tentar de novo.

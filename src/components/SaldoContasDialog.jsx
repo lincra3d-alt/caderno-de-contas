@@ -7,9 +7,11 @@ import { parseValorBR } from "../lib/quickParse";
 import { saldosDasContas, docDoBanco, hojeISO } from "../lib/saldoContas";
 import BancoLogo from "./BancoLogo";
 import { useConfirmacao } from "./ConfirmDialog";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 // Saldo de cada conta e o total delas. Cofrinhos ficam à parte, fora do total.
 export default function SaldoContasDialog({ householdId, user, debts, entries, onClose }) {
+  const somenteLeitura = useSomenteLeitura();
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [editando, setEditando] = useState(null); // { key, valor, data }
   const [salvando, setSalvando] = useState(false);
@@ -23,6 +25,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
 
   async function salvarTransf(ev) {
     ev.preventDefault();
+    if (somenteLeitura) return;
     setErroTransf("");
     const valor = parseValorBR(transf.valor);
     if (!transf.de || !transf.para) return setErroTransf("Escolha a conta de origem e a de destino.");
@@ -50,6 +53,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
   }
 
   async function apagarTransf(t) {
+    if (somenteLeitura) return;
     const ok = await confirmar({ titulo: "Apagar transferência", mensagem: `Você está apagando a transferência de ${formatBRL(t.valor)} de ${nomeConta(t.de)} para ${nomeConta(t.para)}. Os saldos das duas contas voltam a ficar como estavam antes dela. Não dá para desfazer.`, textoConfirmar: "Apagar", perigo: true });
     if (!ok) return;
     await deleteDoc(doc(db, "households", householdId, "dividas", t.id));
@@ -63,6 +67,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
   }, [onClose]);
 
   async function salvar(ev, banco) {
+    if (somenteLeitura) return;
     ev.preventDefault();
     setErro("");
     const txt = String(editando.valor).trim();
@@ -147,6 +152,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
                     )}
                     {!ed && (
                       <button
+                        disabled={somenteLeitura}
                         onClick={() => {
                           setErro("");
                           setEditando({ key: c.banco.key, valor: c.informado ? String(c.saldo).replace(".", ",") : "", data: hojeISO() });
@@ -181,7 +187,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
             <button
               type="button"
               className="cdc-btn-ghost"
-              disabled={salvando}
+              disabled={salvando || somenteLeitura}
               onClick={async () => {
                 setSalvando(true);
                 try {
@@ -209,6 +215,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
               {!transf ? (
                 <button
                   type="button"
+                  disabled={somenteLeitura}
                   className="cdc-btn-ghost"
                   onClick={() => {
                     setErroTransf("");
@@ -260,7 +267,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
                         {formatDateShort(t.data)} · {nomeConta(t.de)} → {nomeConta(t.para)}
                       </span>
                       <strong className="mono">{formatBRL(t.valor)}</strong>
-                      <button type="button" onClick={() => apagarTransf(t)} aria-label="Apagar transferência" style={{ border: "none", background: "none", color: "var(--ink-soft)", cursor: "pointer", display: "flex" }}>
+                      <button type="button" disabled={somenteLeitura} onClick={() => apagarTransf(t)} aria-label="Apagar transferência" style={{ border: "none", background: "none", color: "var(--ink-soft)", cursor: "pointer", display: "flex" }}>
                         <Trash2 size={13} />
                       </button>
                     </div>

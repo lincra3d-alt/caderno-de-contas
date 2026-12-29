@@ -5,6 +5,10 @@ import {
   EMAIL_SUPORTE,
   PRECO_ANUAL,
   PRECO_MENSAL,
+  PRECO_SEMESTRAL,
+  PRECO_TRIMESTRAL,
+  TEXTO_SOMENTE_LEITURA,
+  nomePlanoAssinatura,
   diasRestantesPlano,
   diasRestantesTeste,
   diasRestantesTrechoPago,
@@ -56,14 +60,15 @@ function PlanosDialog({ user, assinante, onClose, renovacao = false, abrirNoCodi
   );
 }
 
-// Aviso no topo do caderno em três momentos: enquanto a pessoa está no
-// teste grátis; para quem já paga, quando faltam até 7 dias para o
-// plano vencer (renovação); e para quem está liberado sem pagamento, por código ou cortesia,
-// na última semana, com texto neutro de acesso liberado até a data,
-// sem chamar de plano pago. Discreto no começo e mais visível nos
-// últimos 2 dias. Some quando a pessoa paga/renova e nunca aparece
-// para o administrador. Se já venceu, quem vale é a tela de acesso
-// vencido, sem aviso duplicado aqui.
+// Aviso no topo do caderno: enquanto a pessoa está no teste grátis;
+// para quem já paga, quando faltam até 7 dias para o trecho pago
+// vencer (renovação); para quem está liberado sem pagamento, por
+// código ou cortesia, na última semana, com texto neutro de acesso
+// liberado até a data, sem chamar de plano pago; e para quem venceu,
+// o aviso do modo só leitura, sempre visível, com planos, campo de
+// código e suporte acessíveis pelo modal. Discreto no começo e mais
+// visível nos últimos 2 dias. Some quando a pessoa paga ou renova e
+// nunca aparece para o administrador.
 export default function AssinaturaBanner({ user, assinante, status, admin }) {
   const [planosAbertos, setPlanosAbertos] = useState(false);
 
@@ -71,27 +76,32 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
 
   const renovacao = status === "pagante";
   const liberadoSemPagamento = status === "liberado";
-  if (status !== "teste" && !renovacao && !liberadoSemPagamento) return null;
+  const vencido = status === "vencido";
+  if (status !== "teste" && !renovacao && !liberadoSemPagamento && !vencido) return null;
 
   // Renovação é governada pelo trecho pago, mesmo com presente
   // depois dele. Liberado sem pagamento olha o acesso total.
-  const dias = status === "teste"
-    ? diasRestantesTeste(assinante)
-    : renovacao
-      ? diasRestantesTrechoPago(assinante)
-      : diasRestantesPlano(assinante);
-  if (!dias) return null;
+  const dias = vencido
+    ? null
+    : status === "teste"
+      ? diasRestantesTeste(assinante)
+      : renovacao
+        ? diasRestantesTrechoPago(assinante)
+        : diasRestantesPlano(assinante);
+  if (!vencido && !dias) return null;
   // Quem paga ou está liberado sem pagamento só é avisado na última semana; antes
   // disso, silêncio.
   if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return null;
 
-  const urgente = dias <= 2;
+  const urgente = vencido || dias <= 2;
   // Cortesia ou código de minutos/horas: faltando menos de um dia, o
   // aviso mostra a hora do término, não só a data.
   const fimAcesso = paraData(assinante?.pagoAte);
   const menosDeUmDia = Boolean(fimAcesso && fimAcesso.getTime() - Date.now() > 0 && fimAcesso.getTime() - Date.now() < 24 * 60 * 60 * 1000);
-  const nomePlano = assinante?.plano === "anual" ? "anual" : "mensal";
-  const texto = renovacao
+  const nomePlano = nomePlanoAssinatura(assinante?.plano);
+  const texto = vencido
+    ? "Seu acesso terminou: modo só leitura"
+    : renovacao
     ? dias === 1
       ? `Seu plano ${nomePlano} vence em 1 dia`
       : `Seu plano ${nomePlano} vence em ${dias} dias`
@@ -101,11 +111,13 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
         ? "Você está no teste grátis, falta 1 dia"
         : `Você está no teste grátis, faltam ${dias} dias`;
   const presenteDepois = renovacao && temPresenteAposPago(assinante);
-  const detalhe = renovacao
-    ? presenteDepois
+  const detalhe = vencido
+    ? `${TEXTO_SOMENTE_LEITURA} Planos: mensal ${formatBRL(PRECO_MENSAL)}, trimestral ${formatBRL(PRECO_TRIMESTRAL)}, semestral ${formatBRL(PRECO_SEMESTRAL)} e anual ${formatBRL(PRECO_ANUAL)}, com os planos com desconto liberados após o primeiro mês pago. Fale com o suporte em ${EMAIL_SUPORTE} se precisar de ajuda.`
+    : renovacao
+      ? presenteDepois
       ? `Seu trecho pago vence em ${formatarData(trechoPagoAte(assinante))}. Depois, seu acesso continua liberado até ${formatarTerminoAcesso(assinante.pagoAte)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}. Renove para continuar como pagante sem interrupção.`
       : urgente
-        ? `Seu acesso termina em ${formatarTerminoAcesso(assinante.pagoAte)}. Renove para não perder o acesso.`
+        ? `Seu acesso termina em ${formatarTerminoAcesso(assinante.pagoAte)}. Renove para continuar lançando sem interrupção. Depois do vencimento, o caderno fica em modo só leitura.`
         : `Vence em ${formatarData(assinante.pagoAte)}. Renove antes para continuar sem interrupção.`
     : liberadoSemPagamento
       ? menosDeUmDia
@@ -114,7 +126,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
           ? `Falta${dias === 1 ? "" : "m"} ${dias} dia${dias === 1 ? "" : "s"}. Escolha um plano para continuar depois dessa data.`
           : `Faltam ${dias} dias. Depois dessa data, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`
       : urgente
-        ? `Seu teste termina em ${formatarData(assinante.testeAte)}. Escolha um plano para não perder o acesso.`
+        ? `Seu teste termina em ${formatarData(assinante.testeAte)}. Escolha um plano para continuar lançando. Depois do teste, o caderno fica em modo só leitura.`
         : `Termina em ${formatarData(assinante.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`;
 
   return (
@@ -160,7 +172,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
             onClick={() => setPlanosAbertos("planos")}
             style={{ padding: "9px 16px", fontWeight: 700 }}
           >
-            {renovacao ? "Renovar" : "Ver planos"}
+            {renovacao ? "Renovar" : vencido ? "Escolher um plano" : "Ver planos"}
           </button>
         </span>
       </div>
@@ -189,20 +201,23 @@ export function PlanoAtual({ user, assinante, status, admin }) {
     titulo = "Administrador";
     detalhe = "Acesso total ao Caderno de Contas, sem cobrança.";
   } else if (status === "pagante") {
-    titulo = assinante?.plano === "anual" ? "Plano anual" : "Plano mensal";
+    titulo = `Plano ${nomePlanoAssinatura(assinante?.plano)}`;
     detalhe = temPresenteAposPago(assinante)
       ? `Trecho pago até ${formatarData(trechoPagoAte(assinante))}. Depois, acesso liberado até ${formatarTerminoAcesso(assinante?.pagoAte)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}.`
       : `Acesso liberado até ${formatarData(assinante?.pagoAte)}.`;
   } else if (status === "liberado") {
     titulo = origemLiberacao(assinante) === "cortesia" ? "Acesso liberado por cortesia" : "Acesso liberado";
     detalhe = pagouDeVerdade(assinante)
-      ? `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}/mês ou o anual de ${formatBRL(PRECO_ANUAL)}, que já está desbloqueado para você.`
-      : `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês e o anual de ${formatBRL(PRECO_ANUAL)} é liberado após o primeiro mês pago.`;
+      ? `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}, o trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, o semestral de ${formatBRL(PRECO_SEMESTRAL)} ou o anual de ${formatBRL(PRECO_ANUAL)}, que já estão desbloqueados para você.`
+      : `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e os planos com desconto, trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)}, são liberados após o primeiro mês pago.`;
   } else if (status === "teste") {
     titulo = "Teste grátis";
     detalhe = dias
-      ? `${dias === 1 ? "Falta 1 dia" : `Faltam ${dias} dias`} · termina em ${formatarData(assinante?.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês e o anual de ${formatBRL(PRECO_ANUAL)} é liberado após o primeiro mês pago.`
+      ? `${dias === 1 ? "Falta 1 dia" : `Faltam ${dias} dias`} · termina em ${formatarData(assinante?.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e os planos com desconto, trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)}, são liberados após o primeiro mês pago.`
       : `Termina em ${formatarData(assinante?.testeAte)}.`;
+  } else if (status === "vencido") {
+    titulo = "Modo só leitura";
+    detalhe = `${TEXTO_SOMENTE_LEITURA} Mensal ${formatBRL(PRECO_MENSAL)}, trimestral ${formatBRL(PRECO_TRIMESTRAL)}, semestral ${formatBRL(PRECO_SEMESTRAL)} e anual ${formatBRL(PRECO_ANUAL)}, com os planos com desconto liberados após o primeiro mês pago.`;
   } else if (status === "bloqueado") {
     titulo = "Acesso bloqueado";
     detalhe = `Fale com o suporte em ${EMAIL_SUPORTE} para regularizar.`;

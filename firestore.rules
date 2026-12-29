@@ -23,9 +23,10 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/assinantes/$(uid())).data;
     }
 
-    // Acesso válido: administrador, teste vigente ou plano pago vigente.
-    // Nesta versão simples, cada pessoa precisa da própria assinatura,
-    // inclusive quem foi convidado para um caderno compartilhado.
+    // Acesso válido para gravar: administrador, teste vigente ou
+    // acesso liberado vigente. Nesta versão simples, cada pessoa
+    // precisa da própria assinatura, inclusive quem foi convidado
+    // para um caderno compartilhado.
     function acessoLiberado() {
       return isAdmin() || (
         signedIn()
@@ -38,12 +39,27 @@ service cloud.firestore {
       );
     }
 
+    // Leitura no modo só leitura: quem venceu, sem estar bloqueado,
+    // continua vendo os próprios cadernos e dados, mas nenhuma
+    // gravação passa sem assinatura vigente. Conta bloqueada não lê.
+    function leituraLiberada() {
+      return isAdmin() || (
+        signedIn()
+        && exists(/databases/$(database)/documents/assinantes/$(uid()))
+        && assinatura().bloqueado == false
+      );
+    }
+
     function household(hid) {
       return get(/databases/$(database)/documents/households/$(hid)).data;
     }
 
     function isMember(hid) {
       return acessoLiberado() && uid() in household(hid).members;
+    }
+
+    function isMemberLeitura(hid) {
+      return leituraLiberada() && uid() in household(hid).members;
     }
 
     function changed() {
@@ -103,7 +119,7 @@ service cloud.firestore {
              && request.resource.data.get('acessoPago', false) == trechoVigente
              && request.resource.data.get('origemPresente', null) == 'codigo'
              && request.resource.data.plano == (trechoVigente
-                  ? (resource.data.plano == 'anual' ? 'anual' : 'mensal')
+                  ? (resource.data.plano in ['mensal', 'trimestral', 'semestral', 'anual'] ? resource.data.plano : 'mensal')
                   : 'codigo');
     }
 
@@ -162,18 +178,18 @@ service cloud.firestore {
                       && request.resource.data.get('pagouDeVerdade', false) is bool
                       && request.resource.data.get('acessoPago', false) is bool
                       && request.resource.data.bloqueado is bool
-                      && request.resource.data.plano in ['teste', 'mensal', 'anual', 'admin', 'codigo', 'cortesia']
+                      && request.resource.data.plano in ['teste', 'mensal', 'trimestral', 'semestral', 'anual', 'admin', 'codigo', 'cortesia']
                       // Coerência: acesso atual pago só existe com
-                      // pagamento real por trás, plano mensal/anual e
+                      // pagamento real por trás, plano pago e
                       // trecho pago gravado. Presente depois do trecho
-                      // pago mantém plano mensal/anual e origemPresente
+                      // pago mantém plano pago e origemPresente
                       // cortesia ou codigo. Sem trecho pago vigente, o
                       // app grava acessoPago false. A regra não exige
                       // trecho no futuro para não travar bloquear ou
                       // desbloquear depois que o trecho já venceu.
                       && (request.resource.data.get('acessoPago', false) == false
                           || (request.resource.data.get('pagouDeVerdade', false) == true
-                              && request.resource.data.plano in ['mensal', 'anual']
+                              && request.resource.data.plano in ['mensal', 'trimestral', 'semestral', 'anual']
                               && request.resource.data.get('trechoPagoAte', null) is timestamp))
                     ) || resgateCodigoValido(userId);
       allow delete: if isAdmin();
@@ -246,7 +262,7 @@ service cloud.firestore {
              && d.email is string && d.email.size() <= 160
              && d.autor in ['administrador', 'pessoa', 'sistema']
              && d.criadoEm == request.time
-             && (!('plano' in d) || d.plano in ['teste', 'mensal', 'anual', 'admin', 'codigo', 'cortesia'])
+             && (!('plano' in d) || d.plano in ['teste', 'mensal', 'trimestral', 'semestral', 'anual', 'admin', 'codigo', 'cortesia'])
              && (!('dias' in d) || (d.dias is int && d.dias >= 1 && d.dias <= 3650))
              && (!('duracaoTexto' in d) || (d.duracaoTexto is string && d.duracaoTexto.size() <= 60))
              && (!('valorReferencia' in d) || (d.valorReferencia is number && d.valorReferencia > 0 && d.valorReferencia <= 10000))
@@ -286,12 +302,13 @@ service cloud.firestore {
 
     // Documento privado de cada pessoa (lista dos cadernos dela).
     match /users/{userId} {
-      allow read, write: if acessoLiberado() && uid() == userId;
+      allow read: if leituraLiberada() && uid() == userId;
+      allow write: if acessoLiberado() && uid() == userId;
     }
 
     // Perfil que os outros membros enxergam: só nome e foto.
     match /perfis/{userId} {
-      allow read: if acessoLiberado();
+      allow read: if leituraLiberada();
       allow write: if acessoLiberado() && uid() == userId
                    && request.resource.data.keys().hasOnly(['name', 'photo'])
                    && request.resource.data.name is string && request.resource.data.name.size() <= 120
@@ -319,7 +336,7 @@ service cloud.firestore {
     }
 
     match /households/{hid} {
-      allow read: if acessoLiberado() && uid() in resource.data.members;
+      allow read: if leituraLiberada() && uid() in resource.data.members;
 
       allow create: if acessoLiberado()
                     && request.resource.data.ownerId == uid()
@@ -351,11 +368,13 @@ service cloud.firestore {
       allow delete: if acessoLiberado() && uid() == resource.data.ownerId;
 
       match /lancamentos/{docId} {
-        allow read, write: if isMember(hid);
+        allow read: if isMemberLeitura(hid);
+        allow write: if isMember(hid);
       }
 
       match /dividas/{debtId} {
-        allow read, write: if isMember(hid);
+        allow read: if isMemberLeitura(hid);
+        allow write: if isMember(hid);
       }
     }
 

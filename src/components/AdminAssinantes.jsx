@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Clock, Copy, Gift, History, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet, X } from "lucide-react";
 import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, Timestamp, where, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, UNIDADES_CORTESIA, UNIDADES_TESTE, assinanteEhAdmin, dadosCortesiaDuracao, dadosEdicaoTeste, dadosPagamento, formatarData, formatarDataHora, formatarTerminoAcesso, novoFimTeste, origemLiberacao, origemPresente, paraData, podeEditarTeste, statusAssinatura, temPresenteAposPago, textoConfirmacaoCortesia, textoConfirmacaoEdicaoTeste, textoDuracaoCortesia, textoDuracaoTeste, trechoPagoAte, validarCortesiaPersonalizada, validarEdicaoTeste } from "../lib/assinatura";
+import { PLANOS_ASSINATURA, UNIDADES_CORTESIA, UNIDADES_TESTE, assinanteEhAdmin, dadosCortesiaDuracao, dadosEdicaoTeste, dadosPagamento, formatarData, formatarDataHora, formatarTerminoAcesso, novoFimTeste, origemLiberacao, origemPresente, paraData, podeEditarTeste, statusAssinatura, temPresenteAposPago, textoConfirmacaoCortesia, textoConfirmacaoEdicaoTeste, textoDuracaoCortesia, textoDuracaoTeste, receitaMensalDoPlano, trechoPagoAte, validarCortesiaPersonalizada, validarEdicaoTeste } from "../lib/assinatura";
 import { descreverEventoHistorico, montarEventoHistorico, refHistorico } from "../lib/historico";
 import { useConfirmacao } from "./ConfirmDialog";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
@@ -175,7 +175,7 @@ export default function AdminAssinantes() {
       // contam, nem para quem já pagou um dia (status pagante já
       // reflete o campo acessoPago).
       if (status === "pagante") {
-        receitaMensalEstimada += a.plano === "anual" ? PRECO_ANUAL / 12 : PRECO_MENSAL;
+        receitaMensalEstimada += receitaMensalDoPlano(a.plano);
       }
     });
     return { ...contagem, receitaMensalEstimada };
@@ -185,11 +185,12 @@ export default function AdminAssinantes() {
     return assinante.nome || assinante.email || "esta conta";
   }
 
-  async function liberar(assinante, dias) {
+  async function liberar(assinante, planoEscolhido) {
     if (assinanteEhAdmin(assinante)) return;
-    const dados = dadosPagamento(assinante, dias);
-    const plano = dias >= 365 ? "anual" : "mensal";
-    const valor = dias >= 365 ? PRECO_ANUAL : PRECO_MENSAL;
+    const { dias } = planoEscolhido;
+    const dados = dadosPagamento(assinante, dias, new Date(), planoEscolhido.id);
+    const plano = planoEscolhido.id;
+    const valor = planoEscolhido.preco;
     const ok = await confirmar({
       titulo: `Liberar plano ${plano}`,
       mensagem: `Você está confirmando o pagamento do plano ${plano} de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}), ${dias} dias, valor de referência ${formatBRL(valor)}. O trecho pago fica até ${formatarDataHora(dados.trechoPagoAte)} e o acesso total até ${formatarDataHora(dados.pagoAte)}. A pessoa conta como pagante e entra na receita enquanto o trecho pago estiver vigente. A liberação fica registrada no histórico.`,
@@ -462,7 +463,7 @@ export default function AdminAssinantes() {
               <h2 style={{ fontSize: 18, margin: 0 }}>Assinantes</h2>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{totalClientes} cliente(s) cadastrado(s)</div>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3, lineHeight: 1.55 }}>
-                Os botões +30 e +365 dias confirmam pagamento e entram na receita enquanto o trecho pago estiver vigente. A cortesia é personalizada, em minutos, horas, dias ou meses: soma no fim do acesso sem apagar o trecho pago, então quem tem plano pago em dia continua na receita e o presente fica depois dele. Toda ação pede confirmação em modal e fica registrada no histórico da pessoa. O botão Editar teste aparece só para quem está em teste ou vencido, sem acesso pago, cortesia ou código vigente: ele muda o período de teste daquela conta, para testes na prévia, sem mudar o padrão de 7 dias dos cadastros novos e sem entrar na receita.
+                Os botões de plano, mensal, trimestral, semestral e anual, confirmam pagamento com os dias e o valor de referência de cada plano e entram na receita enquanto o trecho pago estiver vigente. A cortesia é personalizada, em minutos, horas, dias ou meses: soma no fim do acesso sem apagar o trecho pago, então quem tem plano pago em dia continua na receita e o presente fica depois dele. Toda ação pede confirmação em modal e fica registrada no histórico da pessoa. O botão Editar teste aparece só para quem está em teste ou vencido, sem acesso pago, cortesia ou código vigente: ele muda o período de teste daquela conta, para testes na prévia, sem mudar o padrão de 7 dias dos cadastros novos e sem entrar na receita.
               </div>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 280px", maxWidth: 420 }}>
@@ -537,12 +538,11 @@ export default function AdminAssinantes() {
                             <div style={{ textAlign: "right", color: "var(--ink-soft)", fontSize: 12 }}>Acesso total</div>
                           ) : (
                           <div style={{ display: "flex", gap: 7, justifyContent: "flex-end", flexWrap: "wrap" }}>
-                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberar(a, 30)}>
-                              <CalendarPlus size={15} /> +30 dias
-                            </button>
-                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberar(a, 365)}>
-                              <CalendarPlus size={15} /> +365 dias
-                            </button>
+                            {PLANOS_ASSINATURA.map((plano) => (
+                              <button key={plano.id} type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => liberar(a, plano)} title={`Confirmar pagamento do plano ${plano.nome.toLowerCase()}, ${plano.dias} dias, valor de referência ${formatBRL(plano.preco)}`}>
+                                <CalendarPlus size={15} /> {plano.nome} +{plano.dias} dias
+                              </button>
+                            ))}
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => (cortesiaDeste ? setCortesiaAberta(null) : abrirCortesia(a))} title="Liberar cortesia personalizada em minutos, horas, dias ou meses, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
                               <Gift size={15} /> Cortesia personalizada
                             </button>
@@ -663,7 +663,7 @@ export default function AdminAssinantes() {
             <h2 style={{ fontSize: 18, margin: 0 }}>Códigos de liberação</h2>
           </div>
           <p style={{ color: "var(--ink-soft)", fontSize: 13, margin: "0 0 16px", lineHeight: 1.6 }}>
-            Para emergências: gere um código, mande para a pessoa e ela resgata na tela de acesso vencido.
+            Para emergências: gere um código, mande para a pessoa e ela resgata no banner do modo só leitura ou nos planos do caderno.
             Cada código vale uma vez só e expira se não for usado dentro da validade.
           </p>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>

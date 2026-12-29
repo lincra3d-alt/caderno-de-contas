@@ -4,51 +4,33 @@ import {
   BENEFICIARIO_PIX,
   CHAVE_PIX,
   EMAIL_SUPORTE,
+  PLANOS_ASSINATURA,
   PRAZO_LIBERACAO,
-  PRECO_ANUAL,
-  PRECO_MENSAL,
   formatarData,
   pagouDeVerdade,
+  planoAssinaturaPorId,
+  planoPagavel,
 } from "../lib/assinatura";
 import { mensagemErroCodigo, normalizarCodigo, resgatarCodigo } from "../lib/codigos";
 import { formatBRL } from "../lib/theme";
 
-// Planos vendáveis. O anual só é pagável depois do primeiro mês pago;
-// antes disso ele aparece como recompensa bloqueada, igual na landing.
-export const PLANOS = [
-  {
-    id: "mensal",
-    nome: "Mensal",
-    preco: PRECO_MENSAL,
-    periodo: "/mês",
-    descricao: "30 dias de acesso após a confirmação do pagamento.",
-  },
-  {
-    id: "anual",
-    nome: "Anual",
-    preco: PRECO_ANUAL,
-    periodo: "/ano",
-    descricao: "365 dias de acesso após a confirmação. Você paga 10 meses e usa 12.",
-  },
-];
-
-export function planoPagavel(planoId, jaPagou) {
-  if (planoId === "mensal") return true;
-  if (planoId === "anual") return Boolean(jaPagou);
-  return false;
-}
+// Planos vendáveis, do catálogo único em lib/assinatura.js. Mensal é
+// a porta de entrada; trimestral, semestral e anual têm desconto e só
+// são pagáveis depois do primeiro mês pago, com cadeado antes disso.
+export const PLANOS = PLANOS_ASSINATURA;
+export { planoPagavel };
 
 // Seleção de plano: devolve o plano escolhido ou null quando ele não
-// pode ser pago por esta conta (anual de quem nunca pagou).
+// pode ser pago por esta conta (plano com desconto de quem nunca pagou).
 export function selecionarPlano(planoId, jaPagou) {
   return planoPagavel(planoId, jaPagou) ? planoId : null;
 }
 
 export function planoPorId(planoId) {
-  return PLANOS.find((plano) => plano.id === planoId) || null;
+  return planoAssinaturaPorId(planoId);
 }
 
-// Resgate usado tanto na tela de acesso vencido quanto no modal de
+// Resgate usado tanto na modo só leitura do vencido quanto no modal de
 // planos de quem ainda está em teste. A lógica de verdade (transação,
 // uso único, base que preserva os dias restantes) fica em codigos.js.
 export async function enviarCodigoLiberacao(user, codigo, resgatarFn = resgatarCodigo) {
@@ -160,6 +142,8 @@ function CardPlano({ plano, jaPagou, escolhido, onEscolher }) {
       <span style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, marginBottom: 6 }}>
         {plano.nome}
         {plano.id === "anual" && !bloqueado ? " · 2 meses grátis" : ""}
+        {plano.id === "trimestral" && !bloqueado ? " · pague 2 meses e meio" : ""}
+        {plano.id === "semestral" && !bloqueado ? " · pague 5 meses" : ""}
         {escolhido && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--teal)", fontSize: 12, fontWeight: 700 }}>
             <Check size={14} /> Escolhido
@@ -173,7 +157,7 @@ function CardPlano({ plano, jaPagou, escolhido, onEscolher }) {
       </span>
       <span style={{ display: "block", color: "var(--ink-soft)", fontSize: 13, lineHeight: 1.6, marginTop: 6 }}>
         {bloqueado
-          ? "Com 2 meses grátis em relação ao mensal. Esse plano é liberado após o primeiro mês pago, como recompensa de quem continua."
+          ? `${plano.descricao} Esse plano com desconto é liberado após o primeiro mês pago, como recompensa de quem continua.`
           : plano.descricao}
       </span>
       {!bloqueado && (
@@ -187,7 +171,7 @@ function CardPlano({ plano, jaPagou, escolhido, onEscolher }) {
 
 // Escolha do plano e etapa de pagamento com o valor travado no plano
 // escolhido. Usado no modal de planos (teste, liberado por código e
-// renovação) e na tela de acesso vencido, no mesmo desenho.
+// renovação) e na modo só leitura do vencido, no mesmo desenho.
 export default function PlanosPagamento({
   user,
   assinante,

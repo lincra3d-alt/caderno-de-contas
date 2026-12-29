@@ -1,8 +1,10 @@
 # Roteiro de publicação do pacote de venda
 
 Checklist ordenado para publicar o pacote de venda do Caderno de Contas
-(teste de 7 dias, mensal R$ 9,90, anual R$ 99,90 após o primeiro mês
-pago, Pix manual, painel do administrador, código de liberação e PIN).
+(teste de 7 dias, mensal R$ 9,90, trimestral R$ 24,75, semestral
+R$ 49,50 e anual R$ 99,90 com desconto após o primeiro mês pago, Pix
+manual, painel do administrador, código de liberação, PIN e modo só
+leitura no vencimento).
 
 Estado conhecido em 29/12/2026:
 
@@ -32,7 +34,10 @@ Estado conhecido em 29/12/2026:
   o trecho pago acabar, e o presente fica depois dele. Quando só
   resta presente, a pessoa sai da receita. Não é mais preciso evitar
   cortesia ou código em cliente pagante em dia. "Já pagou alguma vez"
-  (`pagouDeVerdade`) continua governando o desbloqueio do anual.
+  (`pagouDeVerdade`) continua governando o desbloqueio dos planos
+  com desconto: trimestral, semestral e anual só são pagáveis depois
+  do primeiro mês pago, porque o desconto proporcional dos três é
+  praticamente o mesmo e liberar desde o início esvaziaria a regra.
 - O **histórico de assinatura** por pessoa (cadastro, pagamento,
   cortesia, código gerado e resgatado, bloqueio, desbloqueio e
   exclusão da assinatura) fica na coleção `historicoAssinatura`, fora
@@ -43,28 +48,41 @@ Estado conhecido em 29/12/2026:
   com a informação da ação antes de gravar, e excluir qualquer coisa
   no caderno também pede confirmação em modal.
 - Com o app aberto, o acesso **fecha na hora do vencimento** (teste,
-  plano, cortesia curta ou código), sem esperar a tela atualizar.
+  plano, cortesia curta ou código), sem esperar a tela atualizar, e a
+  pessoa entra em **modo só leitura**: vê tudo, lançamentos, dívidas,
+  gráficos e contas, mas não lança, edita, exclui nem grava nada até
+  pagar um plano ou resgatar código. Quem renova ou é liberado volta
+  a gravar na hora, sem sair e entrar. Conta bloqueada continua fora,
+  sem ver dados. A trava no banco fica nas regras completas, que
+  exigem assinatura vigente para gravar e mantêm a leitura de quem
+  venceu sem estar bloqueado.
 - As **regras de transição v3** foram **publicadas em 29/12/2026** e
   o site atual foi conferido funcionando depois da publicação. Elas
   conhecem cortesia, trecho pago, histórico e edição do teste por
   conta, continuando sem exigir assinatura para abrir os cadernos.
-- As **regras de transição v4** estão preparadas e ainda **não foram
+- As **regras de transição v4** foram **publicadas em 29/12/2026** e
+  o site atual foi conferido funcionando depois da publicação. Os
+  testes reais na prévia foram aprovados no mesmo dia: encerrar o
+  teste pelo painel, tela de vencido da época, cortesia de 1 dia,
+  código somando no fim do acesso, exclusão de assinatura e
+  recadastro com teste novo e dados intactos.
+- As **regras de transição v5** estão preparadas e ainda **não foram
   publicadas**. O arquivo completo é o
-  `firestore-transicao-v4.rules.txt`, gerado a partir da v3 publicada
-  e documentado em `REGRAS-TRANSICAO-V3-CORTESIA.md`. A v4 só muda o
-  cabeçalho, o comentário do histórico e a validação do evento de
-  cadastro: cada nascimento de cadastro usa um id único, para a
-  pessoa voltar com teste depois de uma exclusão feita pelo
-  administrador, sem alterar o histórico antigo. Antes de testar
-  exclusão e recadastro na prévia atualizada, guardar cópia da v3,
-  revisar a v4 comparando com a v3, publicar a v4 inteira e conferir
-  o site atual abrindo o caderno e salvando um lançamento. A correção
-  do legado que já pagou e usou código na v2 é só no app e não exige
-  lógica nova de regra.
+  `firestore-transicao-v5.rules.txt` (366 linhas), gerado a partir da
+  v4 publicada. A v5 só amplia os nomes de plano aceitos para incluir
+  trimestral e semestral na assinatura, no histórico e na preservação
+  do plano no resgate de código. Publicar a v5 antes do site novo não
+  quebra o site atual: ela continua sem exigir assinatura para abrir
+  os cadernos e a trava do modo só leitura no banco fica nas regras
+  completas, junto com o site novo. Antes de testar liberar
+  trimestral ou semestral pelo painel na prévia, guardar cópia da v4,
+  revisar a v5 comparando com a v4, publicar a v5 inteira e conferir
+  o site atual abrindo o caderno e salvando um lançamento.
 - As **regras completas** (`firestore.rules` da branch) ainda **não**
-  foram publicadas. São elas que exigem assinatura válida para acessar
-  os dados e que fazem o link público de parcelas expirar de verdade
-  no banco. Elas substituem as regras de transição que estiverem
+  foram publicadas. São elas que exigem assinatura vigente para
+  gravar nos cadernos, mantêm a leitura de quem venceu sem estar
+  bloqueado (modo só leitura de verdade no banco) e fazem o link
+  público de parcelas expirar de verdade no banco. Elas substituem as regras de transição que estiverem
   valendo **junto com o site novo**, na ordem da seção
   "Publicação" abaixo, nunca antes do site.
 - A publicação do site estava pausada por créditos do Netlify zerados
@@ -82,7 +100,7 @@ Estado conhecido em 29/12/2026:
 - [ ] Conferir se o Netlify voltou a publicar (créditos) e se a
       compilação no GitHub Actions está verde.
 - [ ] Revisar a prévia local uma última vez: página inicial e preços,
-      caderno logado, nota fiscal, tela de acesso vencido, painel de
+      caderno logado, nota fiscal, modo só leitura do vencido, painel de
       assinantes, código de liberação e PIN. Lembrar que a prévia usa
       o banco real: o que lançar, editar ou apagar vale de verdade.
 - [ ] Aprovação final do Junior para juntar a branch de prévia na
@@ -103,8 +121,8 @@ regras completas entram logo em seguida fechando o acesso no banco.
       carrega (teste de 7 dias, preços, sem "grátis" fora do teste).
 - [ ] **Logo em seguida**, colar o `firestore.rules` completo da
       branch em Firebase > Firestore > Regras e publicar.
-      Não deixar para o dia seguinte: sem as regras completas, o
-      bloqueio de quem venceu é só na tela, não no banco.
+      Não deixar para o dia seguinte: sem as regras completas, a trava
+      de gravação de quem venceu é só na tela, não no banco.
 - [ ] Se algo quebrar: voltar as regras para a cópia guardada e
       investigar antes de tentar de novo. Não republicar no escuro.
 
@@ -117,9 +135,9 @@ regras completas entram logo em seguida fechando o acesso no banco.
 - [ ] **Liberar a conta pessoal do Junior com cortesia
       personalizada de 12 meses pelo painel** (mês vale 30 dias, a
       mesma conta do plano mensal; 365 dias também serve). Ela nasceu
-      em teste em 26/12/2026 e, sem liberação, cai na tela de acesso
-      vencido no próprio caderno quando o teste acabar. Tem que ser
-      cortesia, não os botões +30/+365 de pagamento: cortesia não
+      em teste em 26/12/2026 e, sem liberação, cai em modo só leitura
+      no próprio caderno quando o teste acabar. Tem que ser
+      cortesia, não os botões de plano de pagamento: cortesia não
       gera receita que não existe e não conta como pagante. A
       cortesia do painel é só personalizada, em minutos, horas, dias
       ou meses, sem atalhos, e serve para presentear quem o Junior
@@ -145,23 +163,33 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       exclusão e o novo cadastro.
 - [ ] PIN opcional: convite aparece; clicar "Agora não" e depois
       cadastrar pelas Configurações > Minha conta funciona.
-- [ ] Deixar o teste dessa conta vencido e confirmar que ela cai na
-      tela de acesso vencido, com planos, chave Pix, beneficiário,
-      suporte e o prazo de liberação após o comprovante.
+- [ ] Deixar o teste dessa conta vencido e confirmar que ela entra
+      no caderno em modo só leitura: banner claro, dados visíveis,
+      planos com chave Pix e beneficiário, campo de código, suporte e
+      o prazo de liberação após o comprovante. Confirmar que não
+      consegue lançar, editar, excluir, mexer em contas, cartões,
+      dívidas, cofrinho, convidar, importar extrato nem mudar o PIN,
+      e que exportar CSV continua funcionando.
       Pelo painel, na conta de teste: botão **Editar teste** e
       **Encerrar teste agora** (ou deixar poucos minutos de teste),
       confirmando no modal que mostra o novo fim exato. Vale só para
       aquela conta, o padrão de 7 dias dos cadastros novos não muda.
       Se a conta estiver bloqueada, desbloquear antes ou depois:
-      código não desbloqueia conta bloqueada. Recarregar o app logado
-      com a conta de teste: ela tem que cair na tela de acesso vencido.
+      código não desbloqueia conta bloqueada e conta bloqueada não vê
+      dados. Recarregar o app logado com a conta de teste vencida:
+      ela tem que entrar em modo só leitura, vendo os dados.
 - [ ] Pix manual: pagar de verdade o mensal (ou simular o fluxo
       inteiro), enviar o comprovante para o suporte informando o
-      e-mail da conta e liberar +30 dias pelo painel. A tela de
-      vencido tem que sair sozinha e o aviso de renovação só pode
-      aparecer na última semana.
+      e-mail da conta e liberar o plano mensal pelo painel. O modo só
+      leitura tem que sair sozinho, sem sair e entrar, e o aviso de
+      renovação só pode aparecer na última semana. Depois do primeiro
+      mês pago, conferir que trimestral, semestral e anual
+      desbloqueiam com o valor travado de cada plano, e liberar um
+      trimestral e um semestral pelo painel conferindo dias, valor de
+      referência, histórico e receita.
 - [ ] Código de liberação: gerar um código no painel, deixar a conta
-      de teste vencida de novo e resgatar o código na tela de vencido.
+      de teste vencida de novo e resgatar o código pelo banner do modo
+      só leitura.
       Conferir que o mesmo código não resgata duas vezes. Para vencer
       de novo depois da liberação do item anterior, o painel também
       não tem botão: ajustar o campo **`pagoAte`** do documento da

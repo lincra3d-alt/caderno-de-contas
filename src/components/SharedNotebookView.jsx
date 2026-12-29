@@ -7,6 +7,7 @@ import { useMemberProfiles } from "../hooks/useMemberProfiles";
 import CategoryIcon from "../lib/categoryIcons";
 import { cardShadow, formatBRL, formatDateShort, monthKey, monthLabel } from "../lib/theme";
 import { useConfirmacao } from "./ConfirmDialog";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 const isPendente = (e) => e.type === "despesa" && (e.status || "pago") === "pendente";
 const faturaDe = (e) => e.faturaMes || (e.date || "").slice(0, 7);
@@ -41,6 +42,7 @@ function shiftMonth(key, n) {
 // e a comparação existem apenas na tela. O único passo que grava algo é
 // "Puxar para o meu caderno", que copia os lançamentos escolhidos.
 export default function SharedNotebookView({ user, household, myHousehold, myEntries, myCartoes, addCategory, onClose, onLeave }) {
+  const somenteLeitura = useSomenteLeitura();
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -174,6 +176,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   }
 
   async function handlePull() {
+    if (somenteLeitura) return;
     const cartoesExtras = cartoes.filter((c) => selectedCards.has(c.id));
     if (aPuxar.length === 0 && cartoesExtras.length === 0) return;
     const texto = descreve(aPuxar.length, cartoesExtras.length);
@@ -185,6 +188,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
 
   // Traz tudo de todos os meses e depois tira este caderno da lista.
   async function handleMoverTudo() {
+    if (somenteLeitura) return;
     const lista = entries.filter((e) => !jaPuxados.has(e.id));
     const texto = descreve(lista.length, cartoes.length) || "nada novo";
     const ok = await confirmar({
@@ -199,6 +203,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   }
 
   async function copiar(lista, cartoesExtras) {
+    if (somenteLeitura) return;
     setPulling(true);
     setMsg(null);
     try {
@@ -327,7 +332,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
           </div>
           <button
             onClick={handleMoverTudo}
-            disabled={pulling}
+            disabled={pulling || somenteLeitura}
             className="cdc-btn"
             style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--ink)", color: "var(--paper)", padding: "10px 16px", fontSize: 13, fontWeight: 600, cursor: pulling ? "default" : "pointer", opacity: pulling ? 0.5 : 1 }}
           >
@@ -566,7 +571,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
           </div>
           <button
             onClick={handlePull}
-            disabled={pulling || nadaParaPuxar}
+            disabled={somenteLeitura || pulling || nadaParaPuxar}
             className="cdc-btn"
             style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--ink)", color: "var(--paper)", padding: "10px 16px", fontSize: 13, fontWeight: 600, cursor: pulling || nadaParaPuxar ? "default" : "pointer", opacity: pulling || nadaParaPuxar ? 0.5 : 1 }}
           >
@@ -576,7 +581,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
         {msg && <div style={{ marginTop: 8, fontSize: 12, color: msg.ok ? "var(--income)" : "var(--expense)" }}>{msg.text}</div>}
       </div>
 
-      <button onClick={() => onLeave(false)} style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "none", cursor: "pointer", color: "var(--expense)", fontSize: 12, padding: 0 }}>
+      <button disabled={somenteLeitura} onClick={() => onLeave(false)} style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "none", cursor: "pointer", color: "var(--expense)", fontSize: 12, padding: 0 }}>
         <LogOut size={13} /> Sair deste caderno compartilhado
       </button>
       {elementoConfirmacao}

@@ -15,6 +15,7 @@ import { EscolherConta } from "./PagarDialog";
 import { textoRegra } from "../lib/diasUteis";
 import { expiracaoShare } from "../lib/shareLink";
 import { useConfirmacao } from "./ConfirmDialog";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 const SCOPES = [
   ["este", "Só este mês"],
@@ -52,6 +53,7 @@ function ScopePicker({ value, onChange, label }) {
 }
 
 export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed, onSalvarSalario, onMudarRegra, contas = [], onSalvarDivisao, nomesSugeridos = [] }) {
+  const somenteLeitura = useSomenteLeitura();
   const [verItens, setVerItens] = useState(false);
   // Divisão pelos itens da nota, editável no detalhe mesmo depois de salvo.
   const [divisaoEdit, setDivisaoEdit] = useState(null);
@@ -141,6 +143,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function saveEdit(ev) {
+    if (somenteLeitura) return;
     ev.preventDefault();
     const value = parseFloat(String(form.amount).replace(",", "."));
     if (!form.desc.trim() || !value || value <= 0) return;
@@ -165,12 +168,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function confirmDelete() {
+    if (somenteLeitura) return;
     setWorking(true);
     await onDelete(entry.id, emGrupo ? deleteScope : "este");
     setWorking(false);
   }
 
   async function convertToFixed() {
+    if (somenteLeitura) return;
     const ok = await confirmar({
       titulo: "Transformar em despesa fixa",
       mensagem: group
@@ -186,6 +191,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function handleShare() {
+    if (somenteLeitura) return;
     if (!group) return;
     setShareState("busy");
     const baseDesc = entry.desc.replace(/\s*\(\d+\/\d+\)$/, "");
@@ -215,6 +221,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   // Link para a pessoa da divisão acompanhar a parte dela, com os itens
   // que são dela na nota, o total e a data combinada.
   async function handleShareDivisao(compra, parte = entry) {
+    if (somenteLeitura) return;
     setShareState("busy");
     try {
       const itens =
@@ -246,6 +253,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   // Monta a divisão a partir do que já está salvo: partes a receber ligadas
   // e o dono gravado em cada item da nota.
   function abrirDivisao() {
+    if (somenteLeitura) return;
     const ligados = (allEntries || []).filter(
       (e) => entry.divisaoId && e.divisaoId === entry.divisaoId && e.type === "receita"
     );
@@ -271,6 +279,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function salvarDivisaoEdit() {
+    if (somenteLeitura) return;
     if (!divisaoEdit || salvandoDivisao) return;
     const pessoas = pessoasValidas(divisaoEdit, entry.amount);
     if (divisaoEdit.ativa && !pessoas.length) {
@@ -506,7 +515,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               <button
                 type="button"
                 className="cdc-btn-ghost"
-                onClick={abrirDivisao}
+                disabled={somenteLeitura} onClick={abrirDivisao}
                 style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", justifyContent: "center", marginBottom: 14 }}
               >
                 <Users size={15} /> {entry.divisaoId || entry.notaItens.some((i) => i.dono) ? "Editar a divisão pelos itens" : "Dividir pelos itens da nota"}
@@ -565,7 +574,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                           <button
                             type="button"
                             className="cdc-btn-ghost"
-                            onClick={() => handleShareDivisao(entry, e)}
+                            disabled={somenteLeitura} onClick={() => handleShareDivisao(entry, e)}
                             disabled={shareState === "busy"}
                             title={`Copiar link para ${e.devedor || "a pessoa"} ver os itens e o total dela`}
                             style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, padding: "3px 8px" }}
@@ -594,7 +603,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <button
                     type="button"
                     className="cdc-btn-ghost"
-                    onClick={() => handleShareDivisao(compra)}
+                    disabled={somenteLeitura} onClick={() => handleShareDivisao(compra)}
                     disabled={shareState === "busy"}
                     style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}
                   >
@@ -627,7 +636,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   >
                     <CheckCircle2 size={15} /> Pago
                   </button>
-                  <button type="button" onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
                     <Clock size={15} /> A pagar
                   </button>
                 </div>
@@ -673,10 +682,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               <div style={{ border: `1px solid ${isPaid ? "rgba(31,138,99,0.35)" : "rgba(201,162,39,0.45)"}`, background: isPaid ? "rgba(31,138,99,0.07)" : "rgba(201,162,39,0.08)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
                 <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 8 }}>SITUAÇÃO</div>
                 <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
-                  <button type="button" onClick={() => !isPaid && onTogglePaid(entry.id, "pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => !isPaid && onTogglePaid(entry.id, "pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
                     <CheckCircle2 size={15} /> {isPaid ? "Recebido" : "Já caiu"}
                   </button>
-                  <button type="button" onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo" : ""} style={{ flex: 1 }}>
                     <Clock size={15} /> A receber
                   </button>
                 </div>
@@ -731,7 +740,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <>
                     Valor ajustado só neste mês. Os outros meses seguem a configuração do salário.
                     <button
-                      onClick={() => onUpdate(entry.id, { adiantamentoManual: false })}
+                      disabled={somenteLeitura} onClick={() => onUpdate(entry.id, { adiantamentoManual: false })}
                       className="cdc-btn"
                       style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                     >
@@ -751,7 +760,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     PARCELA {entry.installmentIndex} DE {entry.installmentTotal}
                   </div>
                   <button
-                    onClick={handleShare}
+                    disabled={somenteLeitura} onClick={handleShare}
                     disabled={shareState === "busy"}
                     className="cdc-btn"
                     style={{
@@ -876,14 +885,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   {!fixaAte && <button
-                    onClick={() => onExtendRecurring(entry)}
+                    disabled={somenteLeitura} onClick={() => onExtendRecurring(entry)}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
                     <Repeat size={13} /> Estender 12 meses
                   </button>}
                   <button
-                    onClick={() => onEndRecurring(entry)}
+                    disabled={somenteLeitura} onClick={() => onEndRecurring(entry)}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--expense)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
@@ -891,7 +900,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   </button>
                   {entradaFixa && onSalvarSalario && !configurando && (
                     <button
-                      onClick={() => setConfigurando(true)}
+                      disabled={somenteLeitura} onClick={() => setConfigurando(true)}
                       className="cdc-btn"
                       style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                     >
@@ -973,11 +982,13 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               </button>
             )}
 
+            {!somenteLeitura && (
             <button onClick={startEdit} className="cdc-btn" style={{ ...secondaryBtn, width: "100%", marginBottom: 10 }}>
               <Pencil size={15} /> Editar lançamento
             </button>
+            )}
 
-            {entry.type === "despesa" && !fixa && (
+            {!somenteLeitura && entry.type === "despesa" && !fixa && (
               <button
                 onClick={convertToFixed}
                 disabled={working}
@@ -988,7 +999,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               </button>
             )}
 
-            {!confirmingDelete ? (
+            {somenteLeitura ? null : !confirmingDelete ? (
               <button
                 onClick={() => { setDeleteScope("este"); setConfirmingDelete(true); }}
                 className="cdc-btn"

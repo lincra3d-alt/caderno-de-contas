@@ -46,7 +46,7 @@ function activeStorageKey(uid) {
 // Uma pessoa pode pertencer a vários cadernos (um compartilhado com o parceiro,
 // outro só dela, etc). Para entrar num caderno é preciso um convite, que o
 // dono gera e que vale por alguns dias. O ID do caderno sozinho não basta.
-export function useHousehold(user) {
+export function useHousehold(user, { somenteLeitura = false } = {}) {
   const [households, setHouseholds] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -64,15 +64,21 @@ export function useHousehold(user) {
       setLoading(true);
       try {
         const userRef = doc(db, "users", user.uid);
-        // Perfil que os outros membros podem ver: só nome e foto.
-        setDoc(doc(db, "perfis", user.uid), { name: user.displayName || "", photo: user.photoURL || "" }).catch((e) =>
-          console.warn("Não foi possível salvar o perfil público:", e)
-        );
+        // Perfil que os outros membros podem ver: só nome e foto. Em
+        // modo só leitura nada grava, nem esta sincronização automática.
+        if (!somenteLeitura) {
+          setDoc(doc(db, "perfis", user.uid), { name: user.displayName || "", photo: user.photoURL || "" }).catch((e) =>
+            console.warn("Não foi possível salvar o perfil público:", e)
+          );
+        }
         const userSnap = await getDoc(userRef);
         const userData = userSnap.exists() ? userSnap.data() : {};
 
         let ids = userData.householdIds;
-        if (!ids || ids.length === 0) {
+        if ((!ids || ids.length === 0) && somenteLeitura) {
+          // Vencido sem caderno registrado: não cria nada em só leitura.
+          ids = userData.householdId ? [userData.householdId] : [];
+        } else if (!ids || ids.length === 0) {
           if (userData.householdId) {
             ids = [userData.householdId];
             await setDoc(userRef, { householdIds: ids }, { merge: true });
@@ -118,7 +124,7 @@ export function useHousehold(user) {
 
         // Caderno de outra pessoa vira só consulta. Se a pessoa não é dona de
         // nenhum, criamos um caderno dela para receber o que for puxado.
-        if (!valid.some((h) => h.ownerId === user.uid)) {
+        if (!somenteLeitura && !valid.some((h) => h.ownerId === user.uid)) {
           const ref = doc(collection(db, "households"));
           await setDoc(ref, {
             ownerId: user.uid,
@@ -143,7 +149,7 @@ export function useHousehold(user) {
         setLoading(false);
       }
     })();
-  }, [user]);
+  }, [user, somenteLeitura]);
 
   const switchHousehold = useCallback(
     (id) => {
@@ -155,6 +161,7 @@ export function useHousehold(user) {
 
   const createHousehold = useCallback(
     async (name) => {
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
       if (!user) return;
       const clean = (name || "").trim() || "Novo caderno";
       try {
@@ -180,11 +187,12 @@ export function useHousehold(user) {
         return { ok: false, message: "Não foi possível criar o caderno." };
       }
     },
-    [user, switchHousehold]
+    [user, switchHousehold, somenteLeitura]
   );
 
   const joinHousehold = useCallback(
     async (code) => {
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
       const codigo = normalizarCodigo(code);
       if (!user || !codigo) return { ok: false, message: "Código vazio." };
       if (codigo.length > 12) {
@@ -241,12 +249,13 @@ export function useHousehold(user) {
         return { ok: false, message: "Não foi possível entrar com esse convite." };
       }
     },
-    [user, households, switchHousehold]
+    [user, households, switchHousehold, somenteLeitura]
   );
 
   // O dono gera um convite novo para o caderno. Vale por alguns dias.
   const criarConvite = useCallback(
     async (id) => {
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
       const target = households.find((h) => h.id === id);
       if (!user || !target || target.ownerId !== user.uid) return { ok: false, message: "Só quem criou o caderno pode convidar." };
       const expira = Date.now() + DIAS_CONVITE * 24 * 60 * 60 * 1000;
@@ -265,10 +274,11 @@ export function useHousehold(user) {
         return { ok: false, message: "Não foi possível gerar o convite." };
       }
     },
-    [user, households]
+    [user, households, somenteLeitura]
   );
 
   const cancelarConvite = useCallback(async (codigo) => {
+    if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
     try {
       await deleteDoc(doc(db, "convites", codigo));
       return { ok: true };
@@ -276,9 +286,10 @@ export function useHousehold(user) {
       console.error(err);
       return { ok: false, message: "Não foi possível cancelar o convite." };
     }
-  }, []);
+  }, [somenteLeitura]);
 
   const renameHousehold = useCallback(async (id, name) => {
+    if (somenteLeitura) return;
     const clean = (name || "").trim();
     if (!clean) return;
     try {
@@ -287,7 +298,7 @@ export function useHousehold(user) {
     } catch (err) {
       console.error(err);
     }
-  }, []);
+  }, [somenteLeitura]);
 
   // Tira o caderno da lista local e escolhe outro como ativo.
   const dropLocal = useCallback(
@@ -306,6 +317,7 @@ export function useHousehold(user) {
   // Exclui o caderno com todos os lançamentos e cartões. Só o dono pode.
   const deleteHousehold = useCallback(
     async (id) => {
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
       const target = households.find((h) => h.id === id);
       if (!user || !target) return { ok: false, message: "Caderno não encontrado." };
       if (target.ownerId !== user.uid) return { ok: false, message: "Só quem criou o caderno pode excluir." };
@@ -324,12 +336,13 @@ export function useHousehold(user) {
         return { ok: false, message: "Não foi possível excluir o caderno." };
       }
     },
-    [user, households, dropLocal]
+    [user, households, dropLocal, somenteLeitura]
   );
 
   // Sai de um caderno compartilhado. Os lançamentos continuam lá para os outros.
   const leaveHousehold = useCallback(
     async (id) => {
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
       const target = households.find((h) => h.id === id);
       if (!user || !target) return { ok: false, message: "Caderno não encontrado." };
       if (target.ownerId === user.uid) return { ok: false, message: "Quem criou o caderno não pode sair dele. Exclua o caderno se não precisar mais." };
@@ -351,12 +364,13 @@ export function useHousehold(user) {
         return { ok: false, message: "Não foi possível sair do caderno." };
       }
     },
-    [user, households, dropLocal]
+    [user, households, dropLocal, somenteLeitura]
   );
 
   // O dono tira outra pessoa do caderno.
   const removeMember = useCallback(
     async (id, uid) => {
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
       const target = households.find((h) => h.id === id);
       if (!user || !target || target.ownerId !== user.uid || uid === user.uid) return { ok: false };
       try {
@@ -375,6 +389,7 @@ export function useHousehold(user) {
 
   const addCategory = useCallback(
     async (name) => {
+      if (somenteLeitura) return;
       const clean = name.trim();
       const active = households.find((h) => h.id === activeId);
       if (!clean || !active) return;
@@ -390,12 +405,13 @@ export function useHousehold(user) {
         console.error(err);
       }
     },
-    [households, activeId]
+    [households, activeId, somenteLeitura]
   );
 
   // Regra de categoria: "posto ipiranga" -> Transporte. Fica no caderno.
   const saveRule = useCallback(
     async (chave, categoria) => {
+      if (somenteLeitura) return;
       if (!activeId || !chave || !categoria) return;
       try {
         await updateDoc(doc(db, "households", activeId), new FieldPath("regras", chave), categoria);
@@ -406,7 +422,7 @@ export function useHousehold(user) {
         console.error(err);
       }
     },
-    [activeId]
+    [activeId, somenteLeitura]
   );
 
   const active = households.find((h) => h.id === activeId);
