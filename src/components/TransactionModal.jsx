@@ -574,8 +574,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                           <button
                             type="button"
                             className="cdc-btn-ghost"
-                            disabled={somenteLeitura} onClick={() => handleShareDivisao(entry, e)}
-                            disabled={shareState === "busy"}
+                            disabled={somenteLeitura || shareState === "busy"} onClick={() => handleShareDivisao(entry, e)}
                             title={`Copiar link para ${e.devedor || "a pessoa"} ver os itens e o total dela`}
                             style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, padding: "3px 8px" }}
                           >
@@ -603,8 +602,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <button
                     type="button"
                     className="cdc-btn-ghost"
-                    disabled={somenteLeitura} onClick={() => handleShareDivisao(compra)}
-                    disabled={shareState === "busy"}
+                    disabled={somenteLeitura || shareState === "busy"} onClick={() => handleShareDivisao(compra)}
                     style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}
                   >
                     {shareState === "copied" ? <Check size={13} /> : <Share2 size={13} />}
@@ -623,8 +621,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                 <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
                   <button
                     type="button"
+                    disabled={somenteLeitura}
+                    title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a marcar como pago" : undefined}
                     onClick={() => {
-                      if (isPaid) return;
+                      if (isPaid || somenteLeitura) return;
                       // Pergunta a conta sempre, inclusive lançamento de cartão
                       // marcado pago direto (fatura lançada como um item só):
                       // sem a conta, o saldo não mexe.
@@ -640,7 +640,12 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     <Clock size={15} /> A pagar
                   </button>
                 </div>
-                {pagando && !isPaid && (
+                {somenteLeitura && !isPaid && (
+                  <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 10 }}>
+                    Modo só leitura: para marcar como pago, escolha um plano ou resgate um código de liberação. Nada foi alterado neste lançamento.
+                  </div>
+                )}
+                {pagando && !isPaid && !somenteLeitura && (
                   <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 10, marginBottom: 10 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Pago com dinheiro de qual conta?</div>
                     <EscolherConta contas={contas} valor={pagando.conta} onChange={(conta) => setPagando({ conta })} />
@@ -760,8 +765,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     PARCELA {entry.installmentIndex} DE {entry.installmentTotal}
                   </div>
                   <button
-                    disabled={somenteLeitura} onClick={handleShare}
-                    disabled={shareState === "busy"}
+                    disabled={somenteLeitura || shareState === "busy"} onClick={handleShare}
                     className="cdc-btn"
                     style={{
                       display: "flex",

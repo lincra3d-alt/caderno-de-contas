@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { db } from "../firebase";
 import {
   doc,
@@ -51,17 +51,25 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
   const [activeId, setActiveId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // Usuário cujos cadernos já foram carregados uma vez. Trocar de
+  // estado de acesso (vencer ou ser liberado com o app aberto) roda o
+  // efeito de novo, mas não pode voltar para "carregando": isso
+  // desmontava o caderno inteiro e a pessoa perdia o texto digitado
+  // e a mensagem de sucesso do resgate de código.
+  const carregadoPara = useRef(null);
 
   useEffect(() => {
     if (!user) {
+      carregadoPara.current = null;
       setHouseholds([]);
       setActiveId(null);
       setLoading(false);
       return;
     }
 
+    const recargaSilenciosa = carregadoPara.current === user.uid;
     (async () => {
-      setLoading(true);
+      if (!recargaSilenciosa) setLoading(true);
       try {
         const userRef = doc(db, "users", user.uid);
         // Perfil que os outros membros podem ver: só nome e foto. Em
@@ -137,11 +145,19 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
           valid.unshift({ id: ref.id, name: "Meu caderno", ownerId: user.uid, members: [user.uid], categories: DEFAULT_CATEGORIES });
         }
         setHouseholds(valid);
+        carregadoPara.current = user.uid;
 
         const own = valid.filter((h) => h.ownerId === user.uid);
         const stored = localStorage.getItem(activeStorageKey(user.uid));
-        const initial = own.find((h) => h.id === stored) ? stored : own[0]?.id || null;
-        setActiveId(initial);
+        // Na recarga silenciosa, mantém o caderno que já estava aberto
+        // se ele continuar válido, sem pular de tela no vencimento.
+        setActiveId((atual) =>
+          atual && valid.some((h) => h.id === atual)
+            ? atual
+            : own.find((h) => h.id === stored)
+              ? stored
+              : own[0]?.id || valid[0]?.id || null
+        );
       } catch (err) {
         console.error(err);
         setError("Não foi possível carregar seus cadernos.");

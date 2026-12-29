@@ -72,12 +72,23 @@ function PlanosDialog({ user, assinante, onClose, renovacao = false, abrirNoCodi
 export default function AssinaturaBanner({ user, assinante, status, admin }) {
   const [planosAbertos, setPlanosAbertos] = useState(false);
 
-  if (admin) return null;
-
   const renovacao = status === "pagante";
   const liberadoSemPagamento = status === "liberado";
   const vencido = status === "vencido";
-  if (status !== "teste" && !renovacao && !liberadoSemPagamento && !vencido) return null;
+  // Modal aberto continua montado mesmo se o banner sumir com a
+  // mudança de status (ex.: resgatou código e foi liberado): é nele
+  // que está a mensagem de sucesso do resgate.
+  const dialogoAberto = planosAbertos ? (
+    <PlanosDialog
+      user={user}
+      assinante={assinante}
+      renovacao={renovacao}
+      abrirNoCodigo={planosAbertos === "codigo"}
+      onClose={() => setPlanosAbertos(false)}
+    />
+  ) : null;
+  if (admin) return dialogoAberto;
+  if (status !== "teste" && !renovacao && !liberadoSemPagamento && !vencido) return dialogoAberto;
 
   // Renovação é governada pelo trecho pago, mesmo com presente
   // depois dele. Liberado sem pagamento olha o acesso total.
@@ -88,10 +99,10 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
       : renovacao
         ? diasRestantesTrechoPago(assinante)
         : diasRestantesPlano(assinante);
-  if (!vencido && !dias) return null;
+  if (!vencido && !dias) return dialogoAberto;
   // Quem paga ou está liberado sem pagamento só é avisado na última semana; antes
   // disso, silêncio.
-  if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return null;
+  if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return dialogoAberto;
 
   const urgente = vencido || dias <= 2;
   // Cortesia ou código de minutos/horas: faltando menos de um dia, o
@@ -176,15 +187,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
           </button>
         </span>
       </div>
-      {planosAbertos && (
-        <PlanosDialog
-          user={user}
-          assinante={assinante}
-          renovacao={renovacao}
-          abrirNoCodigo={planosAbertos === "codigo"}
-          onClose={() => setPlanosAbertos(false)}
-        />
-      )}
+      {dialogoAberto}
     </div>
   );
 }

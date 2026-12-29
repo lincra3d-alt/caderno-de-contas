@@ -2385,7 +2385,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                               <button
                                 type="button"
                                 className="cdc-btn"
-                                onClick={(ev) => { ev.stopPropagation(); pagarFatura(item.cartao, item.mes); }}
+                                disabled={somenteLeitura}
+                                title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a pagar faturas" : undefined}
+                                onClick={(ev) => { ev.stopPropagation(); if (!somenteLeitura) pagarFatura(item.cartao, item.mes); }}
                                 style={{ flex: "0 0 auto", display: "inline-flex", alignItems: "center", gap: 5, border: "none", background: "var(--income)", color: "#fff", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer", borderRadius: 8 }}
                               >
                                 <CheckCircle2 size={13} /> Pagar fatura
@@ -2614,6 +2616,7 @@ function AuthenticatedApp() {
     members,
     categories,
     loading: hLoading,
+    error: hError,
     switchHousehold,
     createHousehold,
     renameHousehold,
@@ -2670,7 +2673,7 @@ function AuthenticatedApp() {
 
   if (rotaAdmin) {
     if (!assinatura.admin) {
-      return <AssinaturaVencida user={user} assinante={assinatura.assinante} status="bloqueado" error="Esta página é só para o administrador." />;
+      return <AssinaturaVencida user={user} assinante={assinatura.assinante} status="restrito" />;
     }
     return <AdminAssinantes />;
   }
@@ -2679,8 +2682,23 @@ function AuthenticatedApp() {
     return <AssinaturaVencida user={user} assinante={assinatura.assinante} status={assinatura.status} error={assinatura.error} />;
   }
 
-  if (hLoading || !householdId) {
+  if (!householdId && hLoading) {
     return <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)" }} />;
+  }
+
+  // Vencido sem caderno próprio (nunca abriu o caderno durante o
+  // teste): nada é criado em modo só leitura, e a pessoa vê uma tela
+  // honesta com planos, código e suporte, nunca uma tela em branco.
+  if (!householdId) {
+    return (
+      <AssinaturaVencida
+        user={user}
+        assinante={assinatura.assinante}
+        status={assinatura.status}
+        error={hError}
+        semCaderno
+      />
+    );
   }
 
   return (

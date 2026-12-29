@@ -69,18 +69,16 @@ Estado conhecido em 29/12/2026:
   teste pelo painel, tela de vencido da época, cortesia de 1 dia,
   código somando no fim do acesso, exclusão de assinatura e
   recadastro com teste novo e dados intactos.
-- As **regras de transição v5** estão preparadas e ainda **não foram
-  publicadas**. O arquivo completo é o
-  `firestore-transicao-v5.rules.txt` (366 linhas), gerado a partir da
-  v4 publicada. A v5 só amplia os nomes de plano aceitos para incluir
-  trimestral e semestral na assinatura, no histórico e na preservação
-  do plano no resgate de código. Publicar a v5 antes do site novo não
-  quebra o site atual: ela continua sem exigir assinatura para abrir
-  os cadernos e a trava do modo só leitura no banco fica nas regras
-  completas, junto com o site novo. Antes de testar liberar
-  trimestral ou semestral pelo painel na prévia, guardar cópia da v4,
-  revisar a v5 comparando com a v4, publicar a v5 inteira e conferir
-  o site atual abrindo o caderno e salvando um lançamento.
+- As **regras de transição v5** foram **publicadas em 29/12/2026** e
+  o site atual foi conferido funcionando depois da publicação. O
+  arquivo completo é o `firestore-transicao-v5.rules.txt` (366
+  linhas), gerado a partir da v4 publicada. A v5 só amplia os nomes
+  de plano aceitos para incluir trimestral e semestral na assinatura,
+  no histórico e na preservação do plano no resgate de código. Ela
+  continua sem exigir assinatura para abrir os cadernos, então a
+  trava de gravação de quem venceu ainda é só na tela: a trava no
+  banco fica nas regras completas, junto com o site novo. Liberar
+  trimestral ou semestral pelo painel na prévia já pode ser testado.
 - As **regras completas** (`firestore.rules` da branch) ainda **não**
   foram publicadas. São elas que exigem assinatura vigente para
   gravar nos cadernos, mantêm a leitura de quem venceu sem estar
@@ -203,6 +201,19 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       (Firestore Database > Dados > `assinantes`, conferindo o campo
       `email` antes de mexer, só na conta de teste), ou esperar o
       período liberado acabar.
+- [ ] Repetir na prévia depois da correção dos cinco defeitos
+      menores de 29/12/2026, com a conta de teste vencida em modo só
+      leitura: no detalhe de um lançamento a pagar, o botão Pago
+      fica indisponível com o aviso do modo só leitura, sem abrir a
+      escolha de conta nem fingir que gravou; o Pagar da fatura na
+      tela inicial e o Pagar fatura da lista de faturas também ficam
+      indisponíveis; os botões de compartilhar link (compra dividida
+      e parcelas) ficam indisponíveis. Digitar um lançamento rápido
+      e deixar o acesso vencer com o app aberto: o texto digitado
+      continua na tela, sem recarregar o caderno. Resgatar um código
+      pelo banner e conferir que a mensagem de sucesso continua
+      visível depois da liberação. Conta vencida sem caderno próprio
+      vê a tela com planos, código e suporte, sem tela em branco.
 - [ ] Link público de parcelas: compartilhar uma compra parcelada,
       abrir o link sem login e confirmar que mostra parcelas/itens.
       Link antigo (sem expiração) continua abrindo; link novo expira
