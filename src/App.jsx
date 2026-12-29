@@ -987,7 +987,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const removidos = ligados.filter((l) => !pessoas.some((p) => mesmaPessoa(p.nome, l.devedor)));
     if (removidos.some((l) => (l.status || "pago") === "pago")) {
       const ok = await confirmar({ titulo: "Apagar parte já recebida", mensagem: "Você está tirando da divisão uma parte que já foi recebida. Esse lançamento a receber vai ser apagado. Não dá para desfazer.", textoConfirmar: "Apagar", perigo: true });
-      if (!ok) return false;
+      if (!ok) return null;
     }
     const nomeDoDono = (item) => pessoas.find((p) => p.id === item.dono)?.nome || "";
     const itensDele = (p) =>
@@ -1209,7 +1209,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         textoConfirmar: "Excluir",
         perigo: true,
       });
-      if (!ok) return false;
+      if (!ok) return null;
     }
     // Apagar um adiantamento marca o mês como "sem adiantamento", senão a
     // sincronização criaria ele de novo.
@@ -1318,7 +1318,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       textoConfirmar: "Encerrar e apagar",
       perigo: true,
     });
-    if (!ok) return false;
+    if (!ok) return null;
     try {
       await Promise.all(
         futuras.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id)))

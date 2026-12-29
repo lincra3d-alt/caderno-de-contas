@@ -344,7 +344,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     const ok = await onSalvarDivisao(entry, divisaoEdit);
     setSalvandoDivisao(false);
     if (ok) setDivisaoEdit(null);
-    else setErroDivisao("Não foi possível salvar a divisão agora. Tente de novo.");
+    else if (ok === false) setErroDivisao("Não foi possível salvar a divisão agora. Tente de novo.");
   }
 
   const secondaryBtn = {

@@ -293,6 +293,16 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       que continuar aberta, o texto digitado tem que ficar e o erro
       tem que aparecer dentro da janela, sem depender do aviso atrás
       dela.
+- [ ] Repetir na prévia depois da correção do "Encerrar daqui em
+      diante", somente com conta de teste: abrir uma despesa fixa
+      de teste e tocar em Encerrar daqui em diante. A confirmação
+      tem que abrir na frente da janela do lançamento. Cancelar o
+      encerramento: a confirmação fecha, nada é apagado e nenhum
+      erro aparece. Repetir e confirmar o encerramento: as
+      despesas daquele mês em diante somem e as anteriores
+      continuam no histórico. Conferir também uma divisão com
+      parte já recebida: cancelar "Apagar parte já recebida" não
+      mostra erro nem altera a divisão.
 - [ ] Link público de parcelas: compartilhar uma compra parcelada,
       abrir o link sem login e confirmar que mostra parcelas/itens.
       Link antigo (sem expiração) continua abrindo; link novo expira

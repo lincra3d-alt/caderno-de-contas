@@ -63,7 +63,7 @@ export default function ConfirmDialog({
   return (
     <div
       className="cdc-overlay"
-      style={{ zIndex: 90 }}
+      style={{ zIndex: 110 }}
       onMouseDown={(e) => e.target === e.currentTarget && onCancelar?.()}
     >
       <div className="cdc-dialog" role="alertdialog" aria-modal="true" aria-label={titulo} style={{ maxWidth: 520 }}>
