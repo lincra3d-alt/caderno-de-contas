@@ -230,9 +230,12 @@ service cloud.firestore {
     // documento do assinante, para sobreviver à exclusão dela. Só o
     // administrador lê. Ninguém edita nem apaga pelo app, nem o
     // administrador. Usuário comum só grava o próprio cadastro, com
-    // id determinístico e amarrado ao assinante criado no mesmo lote,
-    // e o próprio resgate, amarrado ao código marcado como usado na
-    // mesma transação. Todo o resto é só do administrador.
+    // id único por nascimento de cadastro e amarrado ao assinante
+    // criado no mesmo lote, e o próprio resgate, amarrado ao código
+    // marcado como usado na mesma transação. O id único permite que,
+    // depois de uma exclusão feita pelo administrador, a pessoa entre
+    // de novo com teste e um evento novo, sem alterar o histórico
+    // antigo. Todo o resto é só do administrador.
     function historicoValido(eventoId) {
       let d = request.resource.data;
       return signedIn()
@@ -256,8 +259,16 @@ service cloud.firestore {
                (isAdmin() && d.autor == 'administrador')
                || (d.tipo == 'cadastro' && d.autor == 'sistema'
                    && d.assinanteId == uid()
-                   && eventoId == 'cadastro-' + uid()
-                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.email == request.auth.token.email)
+                   && d.email == request.auth.token.email
+                   && d.dias == 7
+                   && d.plano == (isAdmin() ? 'admin' : 'teste')
+                   && (eventoId == 'cadastro-' + uid()
+                       || eventoId.matches('cadastro-' + uid() + '-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'))
+                   && !exists(/databases/$(database)/documents/assinantes/$(uid()))
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.nome == d.nome
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.email == request.auth.token.email
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.plano == d.plano
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.testeAte == d.acessoAte)
                || (d.tipo == 'codigo_resgatado' && d.autor == 'pessoa'
                    && d.assinanteId == uid()
                    && 'codigo' in d

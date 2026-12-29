@@ -70,19 +70,63 @@ As regras completas da branch (`firestore.rules`) já trazem todas
 estas mudanças e continuam entrando só junto com o site novo, nunca
 antes.
 
-## Ordem de publicação
+## Estado e ordem de publicação da v3
 
-1. Guardar cópia da v2 que está valendo, como caminho de volta.
-2. Revisar o arquivo completo da v3 comparando com a v2: só os
-   trechos acima mudam, todos no bloco de transição.
+A v3 foi **publicada em 29/12/2026** e o site atual foi conferido
+funcionando depois da publicação. A cópia da v2 guardada continua
+sendo o caminho de volta dessa etapa.
+
+## Transição v4: recadastro depois de exclusão
+
+A v4 é o próximo passo e ainda **não foi publicada**. O arquivo
+completo pronto para colar é o
+`firestore-transicao-v4.rules.txt`, gerado a partir da v3 publicada.
+Ela muda só o cabeçalho e a validação do evento de cadastro no
+histórico. A estrutura anterior à transição continua intacta, a v4
+continua sem exigir assinatura para abrir os cadernos e `shares`
+continua como na transição.
+
+O defeito corrigido: o evento de cadastro usava o id fixo
+`cadastro-{uid}`. Se o administrador excluía a assinatura de quem já
+tinha esse evento e a pessoa entrava de novo, o app tentava gravar o
+mesmo id, as regras recusavam alterar o histórico e o cadastro novo
+inteiro era recusado.
+
+Na v4, cada nascimento de cadastro usa
+`cadastro-{uid}-{uuid}`. O histórico antigo continua existindo,
+visível para o administrador e impossível de editar ou apagar pelo
+app. O recadastro aparece como um novo evento de cadastro na linha do
+tempo. A regra só aceita o evento quando ainda não existe assinante
+antes do lote e o assinante criado no mesmo lote tem o mesmo nome,
+e-mail, plano e fim de teste do evento. Assim, usuário comum não
+forja cadastro de outra pessoa nem repete evento com a assinatura já
+existente. Só o administrador exclui assinatura, então usuário comum
+não ganha teste novo excluindo a própria assinatura. O id antigo
+`cadastro-{uid}` continua aceito para compatibilidade com a prévia
+anterior, sempre com as mesmas amarrações.
+
+O segundo defeito, do legado que já pagou e usou código na v2, foi
+corrigido só no app, sem lógica nova de regra: sem `trechoPagoAte` e
+sem `acessoPago`, `ultimoCodigo` presente significa sem trecho pago
+inferido, igual no app e na regra já publicada. `pagouDeVerdade`
+continua provando que a pessoa já pagou alguma vez e mantém o anual
+desbloqueado, mas não transforma dias de código em receita. O limite
+é que um eventual trecho pago anterior ao código, não gravado no
+cadastro legado, pode ficar fora da receita até uma liberação nova
+gravar `trechoPagoAte`.
+
+Ordem para publicar a v4:
+
+1. Guardar cópia da v3 que está valendo, como caminho de volta.
+2. Revisar o arquivo completo da v4 comparando com a v3: só o
+   cabeçalho, o comentário do histórico e a validação do evento de
+   cadastro mudam.
 3. Colar o arquivo inteiro em Firebase > Firestore > Regras,
    substituindo tudo, e publicar.
-4. Conferir o site atual abrindo o caderno e salvando um lançamento,
-   porque as regras valem para todo mundo.
-5. Testar na prévia com conta de teste: cortesia personalizada,
-   liberação pelo painel, edição do período de teste de uma conta
-   de teste (inclusive encerrar agora), resgate de código, bloqueio,
-   histórico e
-   exclusão de assinatura de teste.
-6. Se algo der errado, voltar para a cópia da v2 e investigar antes
+4. Conferir o site atual abrindo o caderno e salvando um lançamento.
+5. Na prévia atualizada, testar com conta de teste: excluir a
+   assinatura pelo painel, entrar de novo com a mesma conta, conferir
+   o teste novo e os dois eventos de cadastro no histórico, além do
+   evento de exclusão.
+6. Se algo der errado, voltar para a cópia da v3 e investigar antes
    de tentar de novo.

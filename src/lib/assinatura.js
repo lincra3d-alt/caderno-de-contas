@@ -19,6 +19,22 @@ export function ehAdmin(user) {
   return Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
 }
 
+// Id do evento de cadastro no histórico. Cada nascimento de cadastro
+// ganha um sufixo único: se o administrador excluir a assinatura e a
+// pessoa entrar de novo, o novo cadastro grava um evento novo, sem
+// tentar alterar o evento antigo, que continua imutável na linha do
+// tempo. As regras só aceitam esse evento quando ainda não existe
+// assinante antes do lote e o assinante criado no mesmo lote é o da
+// própria pessoa, então usuário comum não forja cadastro de outra
+// pessoa nem repete evento com a assinatura já existente.
+export function idEventoCadastro(uid, sufixo = null) {
+  const unico = sufixo || globalThis.crypto?.randomUUID?.();
+  if (!uid || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(unico || "")) {
+    throw new Error("Não foi possível gerar o registro do cadastro.");
+  }
+  return `cadastro-${uid}-${unico.toLowerCase()}`;
+}
+
 // Registro de assinante da conta administradora. O e-mail é a referência
 // principal; o plano "admin" só pode ser gravado para essa conta (regras
 // do Firestore), então também serve como identificação.
@@ -66,22 +82,26 @@ export function pagouDeVerdade(assinante) {
 //    continuarem certos mesmo com o plano mensal/anual preservado
 //    durante o trecho pago.
 //
-//    Inferência de legado, para nenhum cadastro mudar de leitura sem
-//    ação do administrador ou resgate: sem trechoPagoAte, vale a
-//    regra anterior. acessoPago true (ou, sem o campo, pagouDeVerdade
-//    inferido de pagoAte sem ultimoCodigo) significa trecho pago até
-//    pagoAte; acessoPago false significa sem trecho pago. Limite:
-//    cortesia ou código antigos de quem já pagou, gravados antes
-//    desta separação com acessoPago false, continuam lidos como
-//    liberado mesmo se ainda havia trecho pago por baixo, até a
-//    próxima liberação gravar trechoPagoAte. Toda liberação nova
-//    grava o campo explicitamente, congelando a inferência.
+//    Inferência de legado, igual no app e nas regras do Firestore:
+//    sem trechoPagoAte, acessoPago true significa trecho pago até
+//    pagoAte e acessoPago false significa sem trecho pago. Sem
+//    acessoPago, só pagoAte sem ultimoCodigo indica trecho pago até
+//    pagoAte. pagouDeVerdade true, sozinho, prova apenas que a pessoa
+//    já pagou alguma vez: se também há ultimoCodigo e não há
+//    acessoPago nem trechoPagoAte, a última liberação conhecida foi
+//    por código e o cadastro legado não guarda onde terminava um
+//    eventual trecho pago anterior. Nesse caso não se inventa trecho
+//    pago até pagoAte, porque isso contaria dias de código como
+//    receita e ainda divergia da regra, que recusava outro resgate.
+//    Limite: esse cadastro pode ficar fora da receita mesmo se ainda
+//    havia dias pagos por baixo do código, até uma liberação nova
+//    gravar trechoPagoAte explicitamente e congelar a leitura.
 export function trechoPagoAte(assinante) {
   if (!assinante) return null;
   if ("trechoPagoAte" in assinante) return paraData(assinante.trechoPagoAte);
   const eraPago = typeof assinante.acessoPago === "boolean"
     ? assinante.acessoPago
-    : pagouDeVerdade(assinante);
+    : Boolean(assinante.pagoAte && !assinante.ultimoCodigo);
   return eraPago ? paraData(assinante.pagoAte) : null;
 }
 

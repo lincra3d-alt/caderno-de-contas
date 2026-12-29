@@ -385,7 +385,7 @@ export default function AdminAssinantes() {
     if (assinanteEhAdmin(assinante)) return;
     const ok = await confirmar({
       titulo: "Excluir assinatura",
-      mensagem: `Você está excluindo a assinatura de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}). O cadastro de assinatura sai do painel e a pessoa perde o acesso atual. Se ela entrar de novo, um cadastro novo nasce com teste grátis. Os cadernos e lançamentos dela não são apagados por esta ação. A exclusão fica registrada no histórico, que continua guardado mesmo sem a assinatura.`,
+      mensagem: `Você está excluindo a assinatura de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}). O cadastro de assinatura sai do painel e a pessoa perde o acesso atual. Se ela entrar de novo, um cadastro novo nasce com teste grátis e um novo evento de cadastro entra no histórico. Os cadernos e lançamentos dela não são apagados por esta ação. A exclusão e todo o histórico anterior continuam guardados mesmo sem a assinatura.`,
       textoConfirmar: "Excluir assinatura",
       perigo: true,
     });

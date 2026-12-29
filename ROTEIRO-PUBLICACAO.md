@@ -4,7 +4,7 @@ Checklist ordenado para publicar o pacote de venda do Caderno de Contas
 (teste de 7 dias, mensal R$ 9,90, anual R$ 99,90 após o primeiro mês
 pago, Pix manual, painel do administrador, código de liberação e PIN).
 
-Estado conhecido em 27/12/2026:
+Estado conhecido em 29/12/2026:
 
 - O pacote está na branch de prévia `previa-pacote-venda`, testado
   localmente contra o banco real. Nada dele está no site no ar.
@@ -44,24 +44,28 @@ Estado conhecido em 27/12/2026:
   no caderno também pede confirmação em modal.
 - Com o app aberto, o acesso **fecha na hora do vencimento** (teste,
   plano, cortesia curta ou código), sem esperar a tela atualizar.
-- Cortesia, trecho pago, histórico e as liberações novas gravam
-  campos que a v2 ainda não conhece (`trechoPagoAte`,
-  `origemPresente`, plano `cortesia`, `acessoPago` e a coleção de
-  histórico). Antes de testar cortesia, liberação pelo painel,
-  resgate de código e histórico na prévia nova, publicar as
-  **regras de transição v3 regeneradas**, separadas e completas: é a
-  v2 com todos os ajustes de uma vez, conforme
-  `REGRAS-TRANSICAO-V3-CORTESIA.md` e o arquivo completo
-  `firestore-transicao-v3.rules.txt` entregue ao Junior. Guardar
-  cópia da v2, revisar a v3 comparando com a v2 e, depois de
-  publicar, conferir o site atual abrindo o caderno e salvando um
-  lançamento. As regras completas já incluem tudo isso e continuam
-  entrando só junto com o site novo.
+- As **regras de transição v3** foram **publicadas em 29/12/2026** e
+  o site atual foi conferido funcionando depois da publicação. Elas
+  conhecem cortesia, trecho pago, histórico e edição do teste por
+  conta, continuando sem exigir assinatura para abrir os cadernos.
+- As **regras de transição v4** estão preparadas e ainda **não foram
+  publicadas**. O arquivo completo é o
+  `firestore-transicao-v4.rules.txt`, gerado a partir da v3 publicada
+  e documentado em `REGRAS-TRANSICAO-V3-CORTESIA.md`. A v4 só muda o
+  cabeçalho, o comentário do histórico e a validação do evento de
+  cadastro: cada nascimento de cadastro usa um id único, para a
+  pessoa voltar com teste depois de uma exclusão feita pelo
+  administrador, sem alterar o histórico antigo. Antes de testar
+  exclusão e recadastro na prévia atualizada, guardar cópia da v3,
+  revisar a v4 comparando com a v3, publicar a v4 inteira e conferir
+  o site atual abrindo o caderno e salvando um lançamento. A correção
+  do legado que já pagou e usou código na v2 é só no app e não exige
+  lógica nova de regra.
 - As **regras completas** (`firestore.rules` da branch) ainda **não**
   foram publicadas. São elas que exigem assinatura válida para acessar
   os dados e que fazem o link público de parcelas expirar de verdade
-  no banco. Elas substituem as regras de transição (v2, ou v3 quando
-  ela for publicada) **junto com o site novo**, na ordem da seção
+  no banco. Elas substituem as regras de transição que estiverem
+  valendo **junto com o site novo**, na ordem da seção
   "Publicação" abaixo, nunca antes do site.
 - A publicação do site estava pausada por créditos do Netlify zerados
   (última publicação no ar em 23/12/2026). Conferir se liberou antes
@@ -134,6 +138,11 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
 
 - [ ] Cadastro novo: entra com Google, nasce o teste de 7 dias e o
       aviso "Você está no teste grátis, faltam X dias" aparece.
+- [ ] Exclusão e recadastro: com uma conta de teste, excluir a
+      assinatura pelo painel e entrar de novo com a mesma conta. Tem
+      que nascer um cadastro novo com teste de 7 dias, sem erro de
+      assinatura, e o histórico tem que mostrar o cadastro antigo, a
+      exclusão e o novo cadastro.
 - [ ] PIN opcional: convite aparece; clicar "Agora não" e depois
       cadastrar pelas Configurações > Minha conta funciona.
 - [ ] Deixar o teste dessa conta vencido e confirmar que ela cai na

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { doc, getDoc, onSnapshot, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
-import { DIAS_TESTE, acessoLiberado, ehAdmin, proximoVencimentoAcesso, statusAssinatura } from "../lib/assinatura";
+import { DIAS_TESTE, acessoLiberado, ehAdmin, idEventoCadastro, proximoVencimentoAcesso, statusAssinatura } from "../lib/assinatura";
 import { montarEventoHistorico, refHistorico } from "../lib/historico";
 
 // Cria o documento inicial no primeiro acesso, junto com o evento de
@@ -58,9 +58,12 @@ export function useAssinatura(user) {
             bloqueado: false,
             plano: ehAdmin(user) ? "admin" : "teste",
           });
-          // Id determinístico: um evento de cadastro por pessoa, sem
-          // duplicar se o primeiro acesso repetir.
-          lote.set(refHistorico(`cadastro-${user.uid}`), {
+          // Id único por nascimento de cadastro: se a assinatura for
+          // excluída pelo administrador e a pessoa entrar de novo, o
+          // novo evento não colide com o antigo, que continua
+          // imutável no histórico. A regra amarra o evento à criação
+          // do assinante no mesmo lote.
+          lote.set(refHistorico(idEventoCadastro(user.uid)), {
             ...montarEventoHistorico({
               tipo: "cadastro",
               assinanteId: user.uid,
