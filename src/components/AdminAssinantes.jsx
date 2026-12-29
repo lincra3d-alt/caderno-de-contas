@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Copy, Gift, History, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet, X } from "lucide-react";
+import { ArrowLeft, Ban, CalendarPlus, Check, CheckCircle2, Clock, Copy, Gift, History, KeyRound, Search, ShieldCheck, Trash2, Unlock, Users, Wallet, X } from "lucide-react";
 import { collection, doc, getDocs, onSnapshot, query, serverTimestamp, Timestamp, where, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
-import { PRECO_ANUAL, PRECO_MENSAL, UNIDADES_CORTESIA, assinanteEhAdmin, dadosCortesiaDuracao, dadosPagamento, formatarData, formatarDataHora, formatarTerminoAcesso, origemLiberacao, origemPresente, paraData, statusAssinatura, temPresenteAposPago, textoConfirmacaoCortesia, textoDuracaoCortesia, trechoPagoAte, validarCortesiaPersonalizada } from "../lib/assinatura";
+import { PRECO_ANUAL, PRECO_MENSAL, UNIDADES_CORTESIA, UNIDADES_TESTE, assinanteEhAdmin, dadosCortesiaDuracao, dadosEdicaoTeste, dadosPagamento, formatarData, formatarDataHora, formatarTerminoAcesso, novoFimTeste, origemLiberacao, origemPresente, paraData, podeEditarTeste, statusAssinatura, temPresenteAposPago, textoConfirmacaoCortesia, textoConfirmacaoEdicaoTeste, textoDuracaoCortesia, textoDuracaoTeste, trechoPagoAte, validarCortesiaPersonalizada, validarEdicaoTeste } from "../lib/assinatura";
 import { descreverEventoHistorico, montarEventoHistorico, refHistorico } from "../lib/historico";
 import { useConfirmacao } from "./ConfirmDialog";
 import { formatBRL, globalStyle, theme } from "../lib/theme";
@@ -38,6 +38,13 @@ export default function AdminAssinantes() {
   const [cortesiaQuantidade, setCortesiaQuantidade] = useState("");
   const [cortesiaUnidade, setCortesiaUnidade] = useState("dias");
   const [erroCortesia, setErroCortesia] = useState(null);
+  // Edição do período de teste de uma conta: qual assinante está com
+  // o formulário aberto, quantidade e unidade do novo teste contado
+  // a partir de agora e erro de validação.
+  const [testeAberto, setTesteAberto] = useState(null);
+  const [testeQuantidade, setTesteQuantidade] = useState("");
+  const [testeUnidade, setTesteUnidade] = useState("dias");
+  const [erroTeste, setErroTeste] = useState(null);
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   // Histórico de um assinante aberto no modal.
   const [historicoDe, setHistoricoDe] = useState(null);
@@ -223,6 +230,7 @@ export default function AdminAssinantes() {
   }
 
   function abrirCortesia(assinante) {
+    setTesteAberto(null);
     setCortesiaAberta(assinante.id);
     setCortesiaQuantidade("");
     setCortesiaUnidade("dias");
@@ -268,6 +276,68 @@ export default function AdminAssinantes() {
     } catch (err) {
       console.error(err);
       setErro("Não foi possível liberar a cortesia. Confira as regras do Firestore.");
+    } finally {
+      setSalvando(null);
+    }
+  }
+
+  function abrirTeste(assinante) {
+    setCortesiaAberta(null);
+    setTesteAberto(assinante.id);
+    setTesteQuantidade("");
+    setTesteUnidade("dias");
+    setErroTeste(null);
+  }
+
+  // Editar o teste de uma conta só, para testes na prévia. O modal
+  // mostra pessoa, fim atual, novo fim exato e o efeito antes de
+  // gravar; cancelar não grava nada. Grava no mesmo lote o novo
+  // testeAte e o evento no histórico da pessoa.
+  async function editarTeste(assinante, encerrar = false) {
+    if (!podeEditarTeste(assinante)) return;
+    if (!encerrar) {
+      const validacao = validarEdicaoTeste(testeQuantidade, testeUnidade);
+      if (!validacao.ok) { setErroTeste(validacao.erro); return; }
+    }
+    const ok = await confirmar({
+      titulo: encerrar ? "Encerrar período de teste" : "Editar período de teste",
+      mensagem: textoConfirmacaoEdicaoTeste(assinante, { quantidade: testeQuantidade, unidade: testeUnidade, encerrar }),
+      textoConfirmar: encerrar ? "Encerrar teste agora" : "Salvar novo período de teste",
+      perigo: encerrar,
+    });
+    if (!ok) return;
+    setSalvando(assinante.id);
+    setErro(null);
+    setErroTeste(null);
+    try {
+      const agora = new Date();
+      const novoFim = encerrar ? agora : novoFimTeste(testeQuantidade, testeUnidade, agora);
+      const dados = dadosEdicaoTeste(assinante, novoFim, agora);
+      const lote = writeBatch(db);
+      lote.update(doc(db, "assinantes", assinante.id), {
+        ...dados,
+        testeAte: Timestamp.fromDate(dados.testeAte),
+        trechoPagoAte: dados.trechoPagoAte ? Timestamp.fromDate(dados.trechoPagoAte) : null,
+      });
+      lote.set(refHistorico(), {
+        ...montarEventoHistorico({
+          tipo: "teste_editado",
+          assinanteId: assinante.id,
+          nome: assinante.nome || "",
+          email: assinante.email || "",
+          autor: "administrador",
+          duracaoTexto: encerrar ? "encerrado agora" : `${textoDuracaoTeste(testeQuantidade, testeUnidade)} a partir da edição`,
+          testeAte: novoFim,
+          testeAnteriorAte: paraData(assinante.testeAte),
+          trechoPagoAte: dados.trechoPagoAte,
+        }),
+        criadoEm: serverTimestamp(),
+      });
+      await lote.commit();
+      setTesteAberto(null);
+    } catch (err) {
+      console.error(err);
+      setErro("Não foi possível editar o período de teste. Confira as regras do Firestore.");
     } finally {
       setSalvando(null);
     }
@@ -392,7 +462,7 @@ export default function AdminAssinantes() {
               <h2 style={{ fontSize: 18, margin: 0 }}>Assinantes</h2>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3 }}>{totalClientes} cliente(s) cadastrado(s)</div>
               <div style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 3, lineHeight: 1.55 }}>
-                Os botões +30 e +365 dias confirmam pagamento e entram na receita enquanto o trecho pago estiver vigente. A cortesia é personalizada, em minutos, horas, dias ou meses: soma no fim do acesso sem apagar o trecho pago, então quem tem plano pago em dia continua na receita e o presente fica depois dele. Toda ação pede confirmação em modal e fica registrada no histórico da pessoa.
+                Os botões +30 e +365 dias confirmam pagamento e entram na receita enquanto o trecho pago estiver vigente. A cortesia é personalizada, em minutos, horas, dias ou meses: soma no fim do acesso sem apagar o trecho pago, então quem tem plano pago em dia continua na receita e o presente fica depois dele. Toda ação pede confirmação em modal e fica registrada no histórico da pessoa. O botão Editar teste aparece só para quem está em teste ou vencido, sem acesso pago, cortesia ou código vigente: ele muda o período de teste daquela conta, para testes na prévia, sem mudar o padrão de 7 dias dos cadastros novos e sem entrar na receita.
               </div>
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, flex: "1 1 280px", maxWidth: 420 }}>
@@ -429,17 +499,22 @@ export default function AdminAssinantes() {
                       : (STATUS[status] || STATUS.vencido);
                     const ocupado = salvando === a.id;
                     const cortesiaDeste = cortesiaAberta === a.id;
+                    const testeDeste = testeAberto === a.id;
+                    const editavelTeste = podeEditarTeste(a);
+                    const testeVigente = paraData(a.testeAte) && paraData(a.testeAte) > new Date();
+                    const validacaoTeste = testeDeste ? validarEdicaoTeste(testeQuantidade, testeUnidade) : null;
+                    const fimTeste = validacaoTeste?.ok ? novoFimTeste(testeQuantidade, testeUnidade) : null;
                     const validacaoCortesia = cortesiaDeste ? validarCortesiaPersonalizada(cortesiaQuantidade, cortesiaUnidade) : null;
                     const fimCortesia = validacaoCortesia?.ok ? dadosCortesiaDuracao(a, validacaoCortesia.minutos).pagoAte : null;
                     return (
                       <React.Fragment key={a.id}>
-                      <tr style={{ borderBottom: cortesiaDeste ? "none" : "1px solid var(--line)" }}>
+                      <tr style={{ borderBottom: cortesiaDeste || testeDeste ? "none" : "1px solid var(--line)" }}>
                         <td style={{ padding: "13px 8px" }}>
                           <div style={{ fontWeight: 700 }}>{a.nome || "Sem nome"}</div>
                           <div style={{ color: "var(--ink-soft)", marginTop: 2 }}>{a.email || "Sem e-mail"}</div>
                         </td>
                         <td style={{ padding: "13px 8px" }}>{formatarData(a.criadoEm)}</td>
-                        <td style={{ padding: "13px 8px" }}>{admin ? "—" : formatarData(a.testeAte)}</td>
+                        <td style={{ padding: "13px 8px" }}>{admin ? "—" : formatarTerminoAcesso(a.testeAte)}</td>
                         <td style={{ padding: "13px 8px", fontWeight: 700 }}>
                           {admin ? "—" : formatarTerminoAcesso(a.pagoAte)}
                           {!admin && temPresenteAposPago(a) && (
@@ -471,6 +546,11 @@ export default function AdminAssinantes() {
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => (cortesiaDeste ? setCortesiaAberta(null) : abrirCortesia(a))} title="Liberar cortesia personalizada em minutos, horas, dias ou meses, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
                               <Gift size={15} /> Cortesia personalizada
                             </button>
+                            {editavelTeste && (
+                              <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => (testeDeste ? setTesteAberto(null) : abrirTeste(a))} title="Editar o período de teste só desta conta, para testes na prévia, sem mudar o padrão de 7 dias" style={{ borderStyle: "dashed" }}>
+                                <Clock size={15} /> Editar teste
+                              </button>
+                            )}
                             <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => alternarBloqueio(a)} style={{ color: a.bloqueado ? "var(--income)" : "var(--expense)" }}>
                               {a.bloqueado ? <Unlock size={15} /> : <Ban size={15} />} {a.bloqueado ? "Desbloquear" : "Bloquear"}
                             </button>
@@ -518,6 +598,51 @@ export default function AdminAssinantes() {
                                 ) : (
                                   <>Escolha quanto tempo liberar. Mês vale 30 dias. Não é pagamento e não entra na receita.</>
                                 )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      {testeDeste && !admin && editavelTeste && (
+                        <tr style={{ borderBottom: "1px solid var(--line)" }}>
+                          <td colSpan={7} style={{ padding: "4px 8px 16px" }}>
+                            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", background: "var(--paper-dark)", borderRadius: 12, padding: "14px 16px" }}>
+                              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-soft)" }}>
+                                Novo teste a partir de agora
+                                <input className="cdc-input" type="number" min="1" step="1" value={testeQuantidade}
+                                  onChange={(e) => { setTesteQuantidade(e.target.value); setErroTeste(null); }}
+                                  placeholder="Ex.: 1" style={{ width: 110, marginTop: 6, display: "block" }} />
+                              </label>
+                              <label style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-soft)" }}>
+                                Unidade
+                                <select className="cdc-input" value={testeUnidade}
+                                  onChange={(e) => { setTesteUnidade(e.target.value); setErroTeste(null); }}
+                                  style={{ width: 130, marginTop: 6, display: "block" }}>
+                                  {UNIDADES_TESTE.map((u) => (
+                                    <option key={u.id} value={u.id}>{u.label}</option>
+                                  ))}
+                                </select>
+                              </label>
+                              <button type="button" className="cdc-btn-primary" disabled={ocupado} onClick={() => editarTeste(a)} style={{ padding: "11px 16px", fontWeight: 700 }}>
+                                <Clock size={15} /> {ocupado ? "Salvando..." : "Revisar e confirmar"}
+                              </button>
+                              {testeVigente && (
+                                <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => editarTeste(a, true)} style={{ color: "var(--expense)" }} title="Encerrar o teste desta conta agora, para ver a tela de acesso vencido e testar o resgate de código">
+                                  Encerrar teste agora
+                                </button>
+                              )}
+                              <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => setTesteAberto(null)}>
+                                Cancelar
+                              </button>
+                              <div style={{ flex: "1 1 280px", fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.55 }}>
+                                {erroTeste ? (
+                                  <span style={{ color: "var(--expense)", fontWeight: 600 }}>{erroTeste}</span>
+                                ) : fimTeste ? (
+                                  <>Teste de {textoDuracaoTeste(testeQuantidade, testeUnidade)} a partir de agora: termina em <strong>{formatarDataHora(fimTeste)}</strong>. Vale só para esta conta, o padrão de 7 dias dos cadastros novos não muda e não entra na receita. Antes de salvar, um modal mostra tudo para confirmar.</>
+                                ) : (
+                                  <>Escolha quanto tempo de teste esta conta passa a ter, contado a partir de agora, no máximo 90 dias. Minutos e horas servem para testar o vencimento sem esperar. Vale só para esta conta e não entra na receita.</>
+                                )}
+                                {a.bloqueado && <> Esta conta está bloqueada: editar o teste não desbloqueia, e código não desbloqueia conta bloqueada.</>}
                               </div>
                             </div>
                           </td>
@@ -637,7 +762,7 @@ export default function AdminAssinantes() {
             </div>
             <div className="cdc-dialog-body">
               <p style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.6, margin: "0 0 16px" }}>
-                Linha do tempo da assinatura, mais recente primeiro. O histórico registra cadastro, pagamentos, cortesias, códigos, bloqueios e exclusão a partir da ativação desta função. Eventos anteriores não existem e não foram inventados.
+                Linha do tempo da assinatura, mais recente primeiro. O histórico registra cadastro, pagamentos, cortesias, códigos, bloqueios, edições do período de teste e exclusão a partir da ativação desta função. Eventos anteriores não existem e não foram inventados.
               </p>
               {carregandoHistorico ? (
                 <p style={{ color: "var(--ink-soft)" }}>Carregando histórico...</p>

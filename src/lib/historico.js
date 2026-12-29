@@ -19,6 +19,7 @@ export const TIPOS_HISTORICO = {
   bloqueio: "Acesso bloqueado",
   desbloqueio: "Acesso desbloqueado",
   assinatura_excluida: "Assinatura excluída",
+  teste_editado: "Período de teste editado",
 };
 
 // Monta os campos de um evento. Função pura, para teste sem banco.
@@ -38,6 +39,8 @@ export function montarEventoHistorico({
   codigo = null,
   acessoAte = null,
   trechoPagoAte = null,
+  testeAte = null,
+  testeAnteriorAte = null,
 } = {}) {
   const evento = {
     tipo,
@@ -55,6 +58,10 @@ export function montarEventoHistorico({
   if (acesso) evento.acessoAte = Timestamp.fromDate(acesso);
   const trecho = paraData(trechoPagoAte);
   if (trecho) evento.trechoPagoAte = Timestamp.fromDate(trecho);
+  const teste = paraData(testeAte);
+  if (teste) evento.testeAte = Timestamp.fromDate(teste);
+  const testeAnterior = paraData(testeAnteriorAte);
+  if (testeAnterior) evento.testeAnteriorAte = Timestamp.fromDate(testeAnterior);
   return evento;
 }
 
@@ -92,6 +99,8 @@ export function descreverEventoHistorico(evento) {
   if (evento?.codigo) partes.push(`código ${evento.codigo}`);
   if (evento?.acessoAte) partes.push(`acesso até ${formatarDataHora(evento.acessoAte)}`);
   if (evento?.trechoPagoAte) partes.push(`trecho pago até ${formatarDataHora(evento.trechoPagoAte)}`);
+  if (evento?.testeAte) partes.push(`teste até ${formatarDataHora(evento.testeAte)}`);
+  if (evento?.testeAnteriorAte) partes.push(`antes até ${formatarDataHora(evento.testeAnteriorAte)}`);
   const autor = evento?.autor === "administrador"
     ? "pelo administrador"
     : evento?.autor === "pessoa"

@@ -301,6 +301,128 @@ export function acessoLiberado(user, assinante, agora = new Date()) {
   return status === "teste" || status === "pagante" || status === "liberado";
 }
 
+// Edição do período de teste de UMA conta pelo painel, para testes na
+// prévia (ex.: deixar uma conta de teste com 1 dia, ou encerrar o
+// teste agora para ver a tela de vencido e resgatar código sem editar
+// o banco no console). Não muda o padrão de DIAS_TESTE para cadastros
+// novos e não toca em pagamento, cortesia, código nem receita: só o
+// campo testeAte muda, com os campos de trecho pago regravados com o
+// mesmo valor inferido, congelando a leitura de legado como nas
+// outras ações do painel.
+//
+// Só faz sentido sem acesso liberado vigente: com pagoAte no futuro
+// (pagante, cortesia ou código em dia), mexer no teste não muda o
+// acesso de hoje e ainda poderia estender o acesso depois do fim do
+// liberado, então o botão nem aparece. Conta bloqueada em teste ou
+// vencida pode editar: o bloqueio continua valendo, código não
+// desbloqueia, e ao desbloquear vale o novo fim do teste.
+// Administradora nunca.
+export const UNIDADES_TESTE = [
+  { id: "minutos", label: "minutos", singular: "minuto", minutos: 1 },
+  { id: "horas", label: "horas", singular: "hora", minutos: 60 },
+  { id: "dias", label: "dias", singular: "dia", minutos: 24 * 60 },
+];
+// Teto de 90 dias para um período de teste editado: acima disso não é
+// teste, é cortesia, e cortesia já tem o caminho próprio no painel.
+export const TETO_TESTE_MINUTOS = 90 * 24 * 60;
+
+export function unidadeTeste(unidade) {
+  return UNIDADES_TESTE.find((u) => u.id === unidade) || null;
+}
+
+export function podeEditarTeste(assinante, agora = new Date()) {
+  if (!assinante || assinanteEhAdmin(assinante)) return false;
+  const pagoAte = paraData(assinante.pagoAte);
+  return !(pagoAte && pagoAte > agora);
+}
+
+// Valida quantidade + unidade do novo período de teste, contado a
+// partir de agora. Mesmo rigor da cortesia: inteiro maior que zero,
+// sem casas decimais, até o teto.
+export function validarEdicaoTeste(quantidade, unidade) {
+  const def = unidadeTeste(unidade);
+  if (!def) return { ok: false, minutos: 0, erro: "Escolha a unidade do novo teste: minutos, horas ou dias." };
+  const numero = typeof quantidade === "string" ? Number(quantidade.replace(",", ".")) : Number(quantidade);
+  if (!Number.isFinite(numero) || numero <= 0) {
+    return { ok: false, minutos: 0, erro: "Informe uma quantidade maior que zero para o novo período de teste." };
+  }
+  if (!Number.isInteger(numero)) {
+    return { ok: false, minutos: 0, erro: "Use uma quantidade inteira, sem casas decimais." };
+  }
+  const minutos = numero * def.minutos;
+  if (minutos > TETO_TESTE_MINUTOS) {
+    return { ok: false, minutos: 0, erro: "O período de teste editado pode ter no máximo 90 dias. Para liberar mais tempo, use a cortesia personalizada." };
+  }
+  return { ok: true, minutos, erro: null };
+}
+
+export function textoDuracaoTeste(quantidade, unidade) {
+  const def = unidadeTeste(unidade);
+  if (!def) return `${quantidade} ${unidade}`;
+  return `${quantidade} ${Number(quantidade) === 1 ? def.singular : def.label}`;
+}
+
+// Novo fim do teste: duração a partir de agora, ou agora mesmo para
+// encerrar o teste já (testeAte igual a agora já lê como vencido,
+// porque o status exige testeAte maior que agora).
+export function novoFimTeste(quantidade, unidade, agora = new Date()) {
+  const validacao = validarEdicaoTeste(quantidade, unidade);
+  if (!validacao.ok) return null;
+  return new Date(agora.getTime() + validacao.minutos * 60 * 1000);
+}
+
+// Dados que a edição de teste grava. Só testeAte muda de valor;
+// trechoPagoAte, origemPresente, pagouDeVerdade e acessoPago são
+// regravados com o mesmo significado de antes, para a regra de
+// coerência do banco aceitar cadastros legados sem mudar a leitura
+// de ninguém. pagoAte, plano e bloqueado não são tocados.
+export function dadosEdicaoTeste(assinante, novoTesteAte, agora = new Date()) {
+  const trecho = trechoPagoAte(assinante);
+  const trechoVigente = Boolean(trecho && trecho > agora);
+  const pagou = pagouDeVerdade(assinante);
+  return {
+    testeAte: novoTesteAte,
+    trechoPagoAte: trecho,
+    origemPresente: origemPresente(assinante),
+    pagouDeVerdade: pagou,
+    acessoPago: Boolean(trechoVigente && pagou && (assinante.plano === "mensal" || assinante.plano === "anual")),
+  };
+}
+
+// Texto do modal de confirmação da edição de teste: pessoa, fim
+// atual, novo fim exato com data e hora, efeito na conta e o que não
+// muda. Cancelar no modal não grava nada.
+export function textoConfirmacaoEdicaoTeste(assinante, { quantidade, unidade, encerrar = false } = {}, agora = new Date()) {
+  const nome = assinante?.nome || assinante?.email || "esta conta";
+  const email = assinante?.email || "sem e-mail";
+  const atual = paraData(assinante?.testeAte);
+  const textoAtual = atual
+    ? `O teste atual ${atual > agora ? "termina" : "terminou"} em ${formatarDataHora(atual)}.`
+    : "Esta conta não tem fim de teste registrado.";
+  let novoFim;
+  let textoNovo;
+  if (encerrar) {
+    novoFim = agora;
+    textoNovo = `Você está encerrando agora o período de teste de ${nome} (${email}). O teste passa a terminar em ${formatarDataHora(novoFim)}.`;
+  } else {
+    const validacao = validarEdicaoTeste(quantidade, unidade);
+    if (!validacao.ok) return validacao.erro;
+    novoFim = novoFimTeste(quantidade, unidade, agora);
+    textoNovo = `Você está deixando o período de teste de ${nome} (${email}) com ${textoDuracaoTeste(quantidade, unidade)} a partir de agora. O teste passa a terminar em ${formatarDataHora(novoFim)}.`;
+  }
+  let efeito;
+  if (assinante?.bloqueado) {
+    efeito = "A conta continua bloqueada: editar o teste não desbloqueia e código de liberação não desbloqueia conta bloqueada. Ao desbloquear, vale este novo fim do teste.";
+  } else if (novoFim > agora) {
+    efeito = atual && atual <= agora
+      ? "A pessoa volta a entrar em teste até esse momento, sem pagar nada."
+      : "A pessoa continua em teste até esse momento.";
+  } else {
+    efeito = "Sem outro acesso vigente, a pessoa cai para a tela de acesso vencido, onde consegue ver os planos e resgatar código de liberação.";
+  }
+  return `${textoNovo} ${textoAtual} ${efeito} Vale só para esta conta: o teste padrão de ${DIAS_TESTE} dias dos cadastros novos continua igual e nenhuma outra conta muda. Não é pagamento, não entra na receita e não mexe em trecho pago, cortesia, código nem no desbloqueio do plano anual de quem já pagou. A edição fica registrada no histórico.`;
+}
+
 // Dias inteiros que faltam até uma data, arredondando para cima:
 // faltando menos de 24h, ainda é "1 dia". Retorna null se a data já
 // passou ou não é válida.

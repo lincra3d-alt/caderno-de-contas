@@ -108,7 +108,9 @@ service cloud.firestore {
     }
 
     // Assinatura de cada pessoa. Ela cria o próprio cadastro inicial com
-    // 7 dias de teste; só o administrador altera plano, pagoAte e bloqueio.
+    // 7 dias de teste; só o administrador altera plano, pagoAte, bloqueio
+    // e o período de teste de uma conta específica (para testes na
+    // prévia), sem mudar o padrão de 7 dias dos cadastros novos.
     match /assinantes/{userId} {
       allow get: if isAdmin() || (signedIn() && uid() == userId);
       allow list: if isAdmin();
@@ -136,7 +138,23 @@ service cloud.firestore {
                       && request.resource.data.nome == resource.data.nome
                       && request.resource.data.email == resource.data.email
                       && request.resource.data.criadoEm == resource.data.criadoEm
-                      && request.resource.data.testeAte == resource.data.testeAte
+                      // testeAte igual ao que já era, ou edição de
+                      // teste pelo administrador: novo fim em até 90
+                      // dias a partir de agora (encerrar agora grava
+                      // um fim no passado recente e também passa),
+                      // nunca na conta administradora e nunca depois
+                      // de um acesso liberado vigente, para a edição
+                      // de teste não estender acesso pago, cortesia
+                      // ou código. As outras ações do painel, que não
+                      // mexem no teste, passam pela igualdade.
+                      && (request.resource.data.testeAte == resource.data.testeAte
+                          || (request.resource.data.testeAte is timestamp
+                              && request.resource.data.testeAte <= request.time + duration.value(90, 'd') + duration.value(1, 'h')
+                              && resource.data.plano != 'admin'
+                              && resource.data.email != 'moneyday3d@gmail.com'
+                              && (resource.data.pagoAte == null
+                                  || resource.data.pagoAte <= request.time
+                                  || request.resource.data.testeAte <= resource.data.pagoAte)))
                       && request.resource.data.get('ultimoCodigo', '') == resource.data.get('ultimoCodigo', '')
                       && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
                       && (request.resource.data.get('trechoPagoAte', null) == null || request.resource.data.trechoPagoAte is timestamp)
@@ -208,7 +226,7 @@ service cloud.firestore {
 
     // Histórico de assinatura por pessoa, para auditoria: cadastro,
     // pagamento, cortesia, código gerado e resgatado, bloqueio,
-    // desbloqueio e exclusão da assinatura. Coleção no topo, fora do
+    // desbloqueio, edição do período de teste e exclusão da assinatura. Coleção no topo, fora do
     // documento do assinante, para sobreviver à exclusão dela. Só o
     // administrador lê. Ninguém edita nem apaga pelo app, nem o
     // administrador. Usuário comum só grava o próprio cadastro, com
@@ -218,8 +236,8 @@ service cloud.firestore {
     function historicoValido(eventoId) {
       let d = request.resource.data;
       return signedIn()
-             && d.keys().hasOnly(['tipo', 'assinanteId', 'nome', 'email', 'autor', 'plano', 'dias', 'duracaoTexto', 'valorReferencia', 'codigo', 'acessoAte', 'trechoPagoAte', 'criadoEm'])
-             && d.tipo in ['cadastro', 'pagamento', 'cortesia', 'codigo_gerado', 'codigo_resgatado', 'codigo_apagado', 'bloqueio', 'desbloqueio', 'assinatura_excluida']
+             && d.keys().hasOnly(['tipo', 'assinanteId', 'nome', 'email', 'autor', 'plano', 'dias', 'duracaoTexto', 'valorReferencia', 'codigo', 'acessoAte', 'trechoPagoAte', 'testeAte', 'testeAnteriorAte', 'criadoEm'])
+             && d.tipo in ['cadastro', 'pagamento', 'cortesia', 'codigo_gerado', 'codigo_resgatado', 'codigo_apagado', 'bloqueio', 'desbloqueio', 'assinatura_excluida', 'teste_editado']
              && d.assinanteId is string && d.assinanteId.size() <= 128
              && d.nome is string && d.nome.size() <= 120
              && d.email is string && d.email.size() <= 160
@@ -232,6 +250,8 @@ service cloud.firestore {
              && (!('codigo' in d) || (d.codigo is string && d.codigo.size() == 14))
              && (!('acessoAte' in d) || d.acessoAte is timestamp)
              && (!('trechoPagoAte' in d) || d.trechoPagoAte is timestamp)
+             && (!('testeAte' in d) || d.testeAte is timestamp)
+             && (!('testeAnteriorAte' in d) || d.testeAnteriorAte is timestamp)
              && (
                (isAdmin() && d.autor == 'administrador')
                || (d.tipo == 'cadastro' && d.autor == 'sistema'

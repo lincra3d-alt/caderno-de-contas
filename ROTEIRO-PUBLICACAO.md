@@ -139,22 +139,13 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
 - [ ] Deixar o teste dessa conta vencido e confirmar que ela cai na
       tela de acesso vencido, com planos, chave Pix, beneficiário,
       suporte e o prazo de liberação após o comprovante.
-      **Não existe botão para isso no painel** e as regras não deixam
-      mudar o `testeAte` pelo app (nem o administrador). O caminho é
-      ajustar direto no console do Firebase, ou esperar os 7 dias do
-      teste acabarem:
-      1. Abrir o console do Firebase do projeto e entrar em
-         **Firestore Database > Dados**.
-      2. Abrir a coleção **`assinantes`** e localizar o documento da
-         conta de teste **pelo campo `email`** (ex.: a gameview).
-         Conferir nome e e-mail antes de mexer: não alterar o
-         documento de nenhuma outra conta, muito menos o da
-         administradora ou o da conta pessoal.
-      3. Editar o campo **`testeAte`** desse documento para uma data
-         passada (ex.: ontem), mantendo o tipo timestamp, e salvar.
-         Não mexer nos outros campos.
-      4. Recarregar o app logado com a conta de teste: ela tem que
-         cair na tela de acesso vencido.
+      Pelo painel, na conta de teste: botão **Editar teste** e
+      **Encerrar teste agora** (ou deixar poucos minutos de teste),
+      confirmando no modal que mostra o novo fim exato. Vale só para
+      aquela conta, o padrão de 7 dias dos cadastros novos não muda.
+      Se a conta estiver bloqueada, desbloquear antes ou depois:
+      código não desbloqueia conta bloqueada. Recarregar o app logado
+      com a conta de teste: ela tem que cair na tela de acesso vencido.
 - [ ] Pix manual: pagar de verdade o mensal (ou simular o fluxo
       inteiro), enviar o comprovante para o suporte informando o
       e-mail da conta e liberar +30 dias pelo painel. A tela de

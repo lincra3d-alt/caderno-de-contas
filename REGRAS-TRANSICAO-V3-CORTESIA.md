@@ -46,6 +46,18 @@ acesso de quem usa o site atual.
    `ultimoCodigo` na mesma transação. Todo o resto é só do
    administrador, com autor `administrador`.
 
+8. **Edição do período de teste de uma conta** pelo painel (botão
+   Editar teste, para testes na prévia): o administrador pode mudar o
+   `testeAte` de uma conta específica, com novo fim em até 90 dias a
+   partir de agora, inclusive encerrar o teste agora. A regra recusa
+   editar o teste da conta administradora e recusa novo fim depois de
+   um acesso liberado vigente, para não estender acesso pago,
+   cortesia ou código. O padrão de 7 dias dos cadastros novos não
+   muda. Usuário comum continua sem conseguir mudar o próprio
+   `testeAte`. A edição grava evento `teste_editado` no histórico, com
+   o novo fim (`testeAte`) e o fim anterior (`testeAnteriorAte`), no
+   mesmo lote; só o administrador grava esse tipo de evento.
+
 Sem publicar a v3, com a v2 valendo, a prévia nova é recusada pelo
 banco ao liberar cortesia, ao liberar pagamento pelo painel, ao
 resgatar código e ao gravar histórico, porque essas ações gravam
@@ -68,7 +80,9 @@ antes.
 4. Conferir o site atual abrindo o caderno e salvando um lançamento,
    porque as regras valem para todo mundo.
 5. Testar na prévia com conta de teste: cortesia personalizada,
-   liberação pelo painel, resgate de código, bloqueio, histórico e
+   liberação pelo painel, edição do período de teste de uma conta
+   de teste (inclusive encerrar agora), resgate de código, bloqueio,
+   histórico e
    exclusão de assinatura de teste.
 6. Se algo der errado, voltar para a cópia da v2 e investigar antes
    de tentar de novo.
