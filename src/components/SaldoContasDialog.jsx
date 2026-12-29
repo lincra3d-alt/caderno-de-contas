@@ -8,10 +8,12 @@ import { saldosDasContas, docDoBanco, hojeISO } from "../lib/saldoContas";
 import BancoLogo from "./BancoLogo";
 import { useConfirmacao } from "./ConfirmDialog";
 import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 // Saldo de cada conta e o total delas. Cofrinhos ficam à parte, fora do total.
 export default function SaldoContasDialog({ householdId, user, debts, entries, onClose }) {
   const somenteLeitura = useSomenteLeitura();
+  const { registrarErroGravacao, registrarSucessoGravacao, executarGravacao } = useAvisosGravacao();
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [editando, setEditando] = useState(null); // { key, valor, data }
   const [salvando, setSalvando] = useState(false);
@@ -45,10 +47,12 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
         addedBy: user.uid,
         authorName: user.displayName,
       });
+      registrarSucessoGravacao();
       setTransf(null);
     } catch (err) {
       console.error(err);
-      setErroTransf("Não foi possível salvar agora. Tente de novo.");
+      registrarErroGravacao("Não foi possível concluir a transferência. Confira os saldos antes de tentar de novo, para não duplicar.");
+      setErroTransf("Não foi possível concluir a transferência. Confira os saldos antes de tentar de novo, para não duplicar.");
     }
     setSalvando(false);
   }
@@ -57,7 +61,10 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
     if (somenteLeitura) return;
     const ok = await confirmar({ titulo: "Apagar transferência", mensagem: `Você está apagando a transferência de ${formatBRL(t.valor)} de ${nomeConta(t.de)} para ${nomeConta(t.para)}. Os saldos das duas contas voltam a ficar como estavam antes dela. Não dá para desfazer.`, textoConfirmar: "Apagar", perigo: true });
     if (!ok) return;
-    await deleteDoc(doc(db, "households", householdId, "dividas", t.id));
+    await executarGravacao(
+      () => deleteDoc(doc(db, "households", householdId, "dividas", t.id)),
+      "Não foi possível apagar a transferência. Ela continua no caderno."
+    );
   }
   const s = saldosDasContas(debts, entries);
 
@@ -93,10 +100,12 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
           ...dados,
         });
       }
+      registrarSucessoGravacao();
       setEditando(null);
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível salvar agora. Tente de novo.");
+      registrarErroGravacao("Não foi possível salvar o saldo. O valor anterior continua valendo.");
+      setErro("Não foi possível salvar o saldo. O valor anterior continua valendo.");
     }
     setSalvando(false);
   }
@@ -201,8 +210,11 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
                     addedBy: user.uid,
                     authorName: user.displayName,
                   });
+                  registrarSucessoGravacao();
                 } catch (err) {
                   console.error(err);
+                  registrarErroGravacao("Não foi possível adicionar Dinheiro em espécie. Ele não foi salvo.");
+                  setErro("Não foi possível adicionar Dinheiro em espécie. Ele não foi salvo.");
                 }
                 setSalvando(false);
               }}

@@ -23,7 +23,11 @@ export default function AdminAssinantes() {
   const [assinantes, setAssinantes] = useState([]);
   const [busca, setBusca] = useState("");
   const [loading, setLoading] = useState(true);
-  const [erro, setErro] = useState(null);
+  const [erroAcao, setErroAcao] = useState(null);
+  const [sucessoAcao, setSucessoAcao] = useState(null);
+  const [erroCarregamentoAssinantes, setErroCarregamentoAssinantes] = useState(null);
+  const [erroCarregamentoCodigos, setErroCarregamentoCodigos] = useState(null);
+  const [erroCarregamentoHistorico, setErroCarregamentoHistorico] = useState(null);
   const [salvando, setSalvando] = useState(null);
   const [codigos, setCodigos] = useState([]);
   const [diasCodigo, setDiasCodigo] = useState(7);
@@ -56,11 +60,12 @@ export default function AdminAssinantes() {
       collection(db, "assinantes"),
       (snap) => {
         setAssinantes(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setErroCarregamentoAssinantes(null);
         setLoading(false);
       },
       (err) => {
         console.error(err);
-        setErro("Não foi possível carregar os assinantes. Confira se as regras do Firestore já foram publicadas.");
+        setErroCarregamentoAssinantes("Não foi possível carregar os assinantes. A lista pode estar desatualizada. Confira se as regras do Firestore já foram publicadas.");
         setLoading(false);
       }
     );
@@ -69,8 +74,14 @@ export default function AdminAssinantes() {
   useEffect(() => {
     return onSnapshot(
       collection(db, "codigosLiberacao"),
-      (snap) => setCodigos(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (err) => console.error(err)
+      (snap) => {
+        setCodigos(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setErroCarregamentoCodigos(null);
+      },
+      (err) => {
+        console.error(err);
+        setErroCarregamentoCodigos("Não foi possível carregar os códigos de liberação. A lista pode estar desatualizada.");
+      }
     );
   }, []);
 
@@ -81,22 +92,23 @@ export default function AdminAssinantes() {
 
   async function gerarCodigo() {
     const dias = diasPersonalizado ? parseInt(diasPersonalizado, 10) : diasCodigo;
-    if (!dias || dias < 1 || dias > 3650) { setErro("Informe quantos dias o código libera (1 a 3650)."); return; }
-    if (!validadeCodigo || validadeCodigo < 1 || validadeCodigo > 90) { setErro("A validade para uso deve ser de 1 a 90 dias."); return; }
+    if (!dias || dias < 1 || dias > 3650) { setSucessoAcao(null); setErroAcao("Informe quantos dias o código libera (1 a 3650)."); return; }
+    if (!validadeCodigo || validadeCodigo < 1 || validadeCodigo > 90) { setSucessoAcao(null); setErroAcao("A validade para uso deve ser de 1 a 90 dias."); return; }
     const ok = await confirmar({
       titulo: "Gerar código de liberação",
       mensagem: `Você está gerando um código que libera ${dias} dia(s) de acesso, de uso único, válido para resgate por ${validadeCodigo} dia(s). Quem resgatar soma os dias no fim do acesso total, sem apagar trecho pago vigente e sem contar como pagamento nem receita. A geração fica registrada no histórico.`,
       textoConfirmar: "Gerar código",
     });
     if (!ok) return;
-    setGerando(true); setErro(null);
+    setGerando(true); setErroAcao(null); setSucessoAcao(null);
     try {
       const codigo = await criarCodigo(dias, validadeCodigo);
       setUltimoCodigo({ codigo, dias });
       setCopiadoCodigo(false);
+      setSucessoAcao(`Código gerado: libera ${dias} dia(s), de uso único.`);
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível gerar o código. Confira as regras do Firestore.");
+      setErroAcao("Não foi possível gerar o código. Confira as regras do Firestore.");
     } finally { setGerando(false); }
   }
 
@@ -120,13 +132,15 @@ export default function AdminAssinantes() {
         criadoEm: serverTimestamp(),
       });
       await lote.commit();
-    } catch (err) { console.error(err); setErro("Não foi possível apagar o código."); }
+      setSucessoAcao("Código apagado. Ele não pode mais ser resgatado.");
+    } catch (err) { console.error(err); setSucessoAcao(null); setErroAcao("Não foi possível apagar o código."); }
   }
 
   async function abrirHistorico(assinante) {
     setHistoricoDe(assinante);
     setEventosHistorico([]);
     setCarregandoHistorico(true);
+    setErroCarregamentoHistorico(null);
     try {
       const snap = await getDocs(query(collection(db, "historicoAssinatura"), where("assinanteId", "==", assinante.id)));
       const eventos = snap.docs
@@ -135,7 +149,7 @@ export default function AdminAssinantes() {
       setEventosHistorico(eventos);
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível carregar o histórico. Confira as regras do Firestore.");
+      setErroCarregamentoHistorico("Não foi possível carregar o histórico. Confira as regras do Firestore.");
     } finally {
       setCarregandoHistorico(false);
     }
@@ -198,7 +212,7 @@ export default function AdminAssinantes() {
     });
     if (!ok) return;
     setSalvando(assinante.id);
-    setErro(null);
+    setErroAcao(null); setSucessoAcao(null);
     try {
       const lote = writeBatch(db);
       lote.update(doc(db, "assinantes", assinante.id), {
@@ -222,9 +236,10 @@ export default function AdminAssinantes() {
         criadoEm: serverTimestamp(),
       });
       await lote.commit();
+      setSucessoAcao(`Pagamento confirmado para ${nomeDe(assinante)}: plano ${plano}, acesso total até ${formatarDataHora(dados.pagoAte)}.`); 
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível liberar o acesso. Confira as regras do Firestore.");
+      setErroAcao("Não foi possível liberar o acesso. Confira as regras do Firestore.");
     } finally {
       setSalvando(null);
     }
@@ -249,7 +264,7 @@ export default function AdminAssinantes() {
     });
     if (!ok) return;
     setSalvando(assinante.id);
-    setErro(null);
+    setErroAcao(null); setSucessoAcao(null);
     setErroCortesia(null);
     try {
       const dados = dadosCortesiaDuracao(assinante, validacao.minutos);
@@ -273,10 +288,11 @@ export default function AdminAssinantes() {
         criadoEm: serverTimestamp(),
       });
       await lote.commit();
+      setSucessoAcao(`Cortesia liberada para ${nomeDe(assinante)}: ${textoDuracaoCortesia(cortesiaQuantidade, cortesiaUnidade)}, acesso total até ${formatarDataHora(dados.pagoAte)}.`);
       setCortesiaAberta(null);
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível liberar a cortesia. Confira as regras do Firestore.");
+      setErroAcao("Não foi possível liberar a cortesia. Confira as regras do Firestore.");
     } finally {
       setSalvando(null);
     }
@@ -308,7 +324,7 @@ export default function AdminAssinantes() {
     });
     if (!ok) return;
     setSalvando(assinante.id);
-    setErro(null);
+    setErroAcao(null); setSucessoAcao(null);
     setErroTeste(null);
     try {
       const agora = new Date();
@@ -335,10 +351,11 @@ export default function AdminAssinantes() {
         criadoEm: serverTimestamp(),
       });
       await lote.commit();
+      setSucessoAcao(encerrar ? `Teste de ${nomeDe(assinante)} encerrado agora.` : `Teste de ${nomeDe(assinante)} editado até ${formatarDataHora(novoFim)}.`);
       setTesteAberto(null);
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível editar o período de teste. Confira as regras do Firestore.");
+      setErroAcao("Não foi possível editar o período de teste. Confira as regras do Firestore.");
     } finally {
       setSalvando(null);
     }
@@ -357,7 +374,7 @@ export default function AdminAssinantes() {
     });
     if (!ok) return;
     setSalvando(assinante.id);
-    setErro(null);
+    setErroAcao(null); setSucessoAcao(null);
     try {
       const lote = writeBatch(db);
       lote.update(doc(db, "assinantes", assinante.id), { bloqueado: bloquear });
@@ -374,9 +391,10 @@ export default function AdminAssinantes() {
         criadoEm: serverTimestamp(),
       });
       await lote.commit();
+      setSucessoAcao(bloquear ? `Acesso de ${nomeDe(assinante)} bloqueado.` : `Acesso de ${nomeDe(assinante)} desbloqueado.`);
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível alterar o bloqueio. Confira as regras do Firestore.");
+      setErroAcao("Não foi possível alterar o bloqueio. Confira as regras do Firestore.");
     } finally {
       setSalvando(null);
     }
@@ -392,7 +410,7 @@ export default function AdminAssinantes() {
     });
     if (!ok) return;
     setSalvando(assinante.id);
-    setErro(null);
+    setErroAcao(null); setSucessoAcao(null);
     try {
       const lote = writeBatch(db);
       lote.set(refHistorico(), {
@@ -410,9 +428,10 @@ export default function AdminAssinantes() {
       });
       lote.delete(doc(db, "assinantes", assinante.id));
       await lote.commit();
+      setSucessoAcao(`Assinatura de ${nomeDe(assinante)} excluída. Cadernos e lançamentos não foram apagados.`);
     } catch (err) {
       console.error(err);
-      setErro("Não foi possível excluir a assinatura. Confira as regras do Firestore.");
+      setErroAcao("Não foi possível excluir a assinatura. Confira as regras do Firestore.");
     } finally {
       setSalvando(null);
     }
@@ -472,7 +491,21 @@ export default function AdminAssinantes() {
             </label>
           </div>
 
-          {erro && <div style={{ background: "var(--expense-soft)", color: "var(--expense)", borderRadius: 10, padding: "12px 14px", marginBottom: 14, fontSize: 14 }}>{erro}</div>}
+          {[erroCarregamentoAssinantes, erroCarregamentoCodigos, erroCarregamentoHistorico].filter(Boolean).map((mensagem) => (
+            <div key={mensagem} role="alert" style={{ background: "var(--expense-soft)", color: "var(--expense)", borderRadius: 10, padding: "12px 14px", marginBottom: 14, fontSize: 14 }}>{mensagem}</div>
+          ))}
+          {sucessoAcao && (
+            <div role="status" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", background: "var(--income-soft)", color: "var(--income)", borderRadius: 10, padding: "12px 14px", marginBottom: 14, fontSize: 14 }}>
+              <span>{sucessoAcao}</span>
+              <button type="button" onClick={() => setSucessoAcao(null)} style={{ border: "1px solid currentColor", background: "transparent", color: "inherit", borderRadius: 8, padding: "5px 10px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Fechar sucesso</button>
+            </div>
+          )}
+          {erroAcao && (
+            <div role="alert" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", background: "var(--expense-soft)", color: "var(--expense)", borderRadius: 10, padding: "12px 14px", marginBottom: 14, fontSize: 14 }}>
+              <span>{erroAcao}</span>
+              <button type="button" onClick={() => setErroAcao(null)} style={{ border: "1px solid currentColor", background: "transparent", color: "inherit", borderRadius: 8, padding: "5px 10px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Fechar</button>
+            </div>
+          )}
           {loading ? (
             <p style={{ color: "var(--ink-soft)" }}>Carregando assinantes...</p>
           ) : ordenados.length === 0 ? (

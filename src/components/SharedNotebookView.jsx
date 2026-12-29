@@ -8,6 +8,7 @@ import CategoryIcon from "../lib/categoryIcons";
 import { cardShadow, formatBRL, formatDateShort, monthKey, monthLabel } from "../lib/theme";
 import { useConfirmacao } from "./ConfirmDialog";
 import { useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 const isPendente = (e) => e.type === "despesa" && (e.status || "pago") === "pendente";
 const faturaDe = (e) => e.faturaMes || (e.date || "").slice(0, 7);
@@ -45,10 +46,13 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   const meuNome = myHousehold?.name || "seu caderno";
   const semMeuCaderno = !myHousehold;
   const somenteLeitura = useSomenteLeitura();
+  const { registrarErroGravacao, registrarSucessoGravacao } = useAvisosGravacao();
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadErrorLancamentos, setLoadErrorLancamentos] = useState(false);
+  const [loadErrorDividas, setLoadErrorDividas] = useState(false);
+  const loadError = loadErrorLancamentos || loadErrorDividas;
   const [mode, setMode] = useState("ver"); // ver | simular | comparar
   const [month, setMonth] = useState(() => mesDeHoje());
   const [selected, setSelected] = useState(() => new Set());
@@ -63,6 +67,8 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
 
   useEffect(() => {
     setLoading(true);
+    setLoadErrorLancamentos(false);
+    setLoadErrorDividas(false);
     setSelected(new Set());
     setSelectedCards(new Set());
     setMsg(null);
@@ -70,18 +76,25 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
       query(collection(db, "households", household.id, "lancamentos"), orderBy("date", "desc")),
       (snap) => {
         setEntries(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoadErrorLancamentos(false);
         setLoading(false);
       },
       (err) => {
         console.error(err);
-        setLoadError(true);
+        setLoadErrorLancamentos(true);
         setLoading(false);
       }
     );
     const unsubB = onSnapshot(
       query(collection(db, "households", household.id, "dividas"), orderBy("createdAt", "desc")),
-      (snap) => setDebts(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      (err) => console.error(err)
+      (snap) => {
+        setDebts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setLoadErrorDividas(false);
+      },
+      (err) => {
+        console.error(err);
+        setLoadErrorDividas(true);
+      }
     );
     return () => {
       unsubA();
@@ -238,7 +251,10 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
       // Categorias que ainda não existem no meu caderno.
       const minhas = new Set((myHousehold.categories || []).map((c) => c.toLowerCase()));
       const novas = [...new Set(lista.map((e) => e.category).filter(Boolean))].filter((c) => !minhas.has(c.toLowerCase()));
-      for (const c of novas) await addCategory(c);
+      for (const c of novas) {
+        const resultado = await addCategory(c);
+        if (!resultado?.ok) throw new Error(resultado?.message || "Não foi possível salvar a categoria.");
+      }
 
       // Grupos ganham um ID novo no meu caderno, mas continuam agrupados.
       const novoGrupo = {};
@@ -284,7 +300,8 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
       return true;
     } catch (err) {
       console.error(err);
-      setMsg({ ok: false, text: "Não foi possível copiar. Nada foi alterado no caderno de origem." });
+      registrarErroGravacao("Não foi possível concluir a cópia. Confira seu caderno antes de tentar de novo, para não duplicar. O caderno de origem não foi alterado.");
+      setMsg({ ok: false, text: "Não foi possível concluir a cópia. Confira seu caderno antes de tentar de novo, para não duplicar. O caderno de origem não foi alterado." });
       return false;
     } finally {
       setPulling(false);

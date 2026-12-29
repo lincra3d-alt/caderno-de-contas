@@ -25,6 +25,7 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
   );
   const [pulados, setPulados] = useState(config?.pulados || []);
   const [salvando, setSalvando] = useState(false);
+  const [erroSalvar, setErroSalvar] = useState(null);
   const [erro, setErro] = useState("");
   const [confirmar, elementoConfirmacao] = useConfirmacao();
 
@@ -63,13 +64,16 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
       pulados: temAdiant ? pulados : [],
     };
     setSalvando(true);
-    await onSave(cfg);
+    setErroSalvar(null);
+    const ok = await onSave(cfg);
     setSalvando(false);
+    if (!ok) setErroSalvar("Não foi possível salvar a configuração do salário. Confira o caderno antes de tentar de novo.");
   }
 
   return (
     <form onSubmit={salvar} style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
       <AvisoSomenteLeitura visivel={avisoLeitura} />
+      {erroSalvar && <div role="alert" style={{ fontSize: 12, color: "var(--expense)", marginTop: 8, lineHeight: 1.5 }}>{erroSalvar}</div>}
       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
         <input type="checkbox" checked={temAdiant} onChange={(e) => setTemAdiant(e.target.checked)} />
         Tem adiantamento

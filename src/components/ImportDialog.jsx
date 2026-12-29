@@ -4,6 +4,7 @@ import { parseExtrato, decodificar } from "../lib/importParse";
 import { sugerirCategoria, chaveRegra } from "../lib/quickParse";
 import { formatBRL, formatDateShort } from "../lib/theme";
 import { useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 function diasEntre(a, b) {
   const [y1, m1, d1] = a.split("-").map(Number);
@@ -15,6 +16,7 @@ function diasEntre(a, b) {
 // então os lançamentos são gravados. Repetidos já chegam desmarcados.
 export default function ImportDialog({ categories, cartoes, regras, entries, onImport, saveRule, onClose }) {
   const somenteLeitura = useSomenteLeitura();
+  const { registrarErroGravacao } = useAvisosGravacao();
   const [arquivo, setArquivo] = useState(null);
   const [itens, setItens] = useState([]);
   const [erro, setErro] = useState(null);
@@ -130,7 +132,8 @@ export default function ImportDialog({ categories, cartoes, regras, entries, onI
     );
     setSalvando(false);
     if (!qtd) {
-      setErro("Não foi possível gravar os lançamentos. Nada foi importado.");
+      registrarErroGravacao("Não foi possível concluir a importação. Confira o extrato antes de importar de novo, para não duplicar.");
+      setErro("Não foi possível concluir a importação. Confira o extrato antes de importar de novo, para não duplicar.");
       return;
     }
 
@@ -144,7 +147,11 @@ export default function ImportDialog({ categories, cartoes, regras, entries, onI
     });
     const n = Object.keys(trocas).length;
     if (n && saveRule && window.confirm(`Você trocou a categoria de ${n} ${n === 1 ? "descrição" : "descrições"}. Lembrar essas escolhas nas próximas importações e lançamentos?`)) {
-      await Promise.all(Object.entries(trocas).map(([k, c]) => saveRule(k, c)));
+      const resultados = await Promise.all(Object.entries(trocas).map(([k, c]) => saveRule(k, c)));
+      if (resultados.some((r) => !r?.ok)) {
+        registrarErroGravacao("Os lançamentos foram importados, mas nem todas as regras de categoria foram salvas.");
+        setErro("Os lançamentos foram importados, mas nem todas as regras de categoria foram salvas.");
+      }
     }
     setResultado(qtd);
     setItens([]);

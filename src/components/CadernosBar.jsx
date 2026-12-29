@@ -108,6 +108,7 @@ export default function CadernosBar({
   const [gerando, setGerando] = useState(false);
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const somenteLeitura = useSomenteLeitura();
+  const { registrarErroGravacao, registrarSucessoGravacao } = useAvisosGravacao();
 
   // O ativo pode ser compartilhado quando a pessoa vencida só tem
   // caderno de outra pessoa. Nome, membros, configurações e
@@ -132,6 +133,7 @@ export default function CadernosBar({
     setGerando(true);
     setOptMsg(null);
     const r = await criarConvite(householdId);
+    registrarResultado(r, "Não foi possível gerar o convite.");
     setGerando(false);
     if (r.ok) setConvite({ codigo: r.codigo, expiraEm: r.expiraEm, householdId });
     else setOptMsg({ ok: false, text: r.message });
@@ -143,6 +145,7 @@ export default function CadernosBar({
     const ok = await confirmar({ titulo: "Cancelar convite", mensagem: "Você está cancelando o convite deste caderno. Esse código deixa de funcionar e quem recebeu não consegue mais entrar com ele.", textoConfirmar: "Cancelar convite", perigo: true });
     if (!ok) return;
     const r = await cancelarConvite(conviteAtual.codigo);
+    registrarResultado(r, "Não foi possível cancelar o convite.");
     if (r.ok) {
       setConvite(null);
       setOptMsg({ ok: true, text: "Convite cancelado. Esse código não funciona mais." });
@@ -165,6 +168,7 @@ export default function CadernosBar({
     setJoining(true);
     setJoinMsg(null);
     const result = await joinHousehold(code);
+    registrarResultado(result, "Não foi possível entrar no caderno.");
     setJoining(false);
     if (result.ok) {
       setCode("");
@@ -184,18 +188,27 @@ export default function CadernosBar({
     const name = window.prompt("Nome do novo caderno (ex: Pessoal, Casa, Viagem):", "Meu caderno pessoal");
     if (name === null) return;
     setCreating(true);
-    await createHousehold(name);
+    setOptMsg(null);
+    const resultado = await createHousehold(name);
     setCreating(false);
+    registrarResultado(resultado, "Não foi possível criar o caderno.");
+    if (!resultado?.ok) {
+      setOptMsg({ ok: false, text: resultado?.message || "Não foi possível criar o caderno." });
+      return;
+    }
     onOpenShared?.(null);
     onCloseMobile?.();
   }
 
-  function handleRename() {
+  async function handleRename() {
     if (somenteLeitura) return;
     if (!active || !isOwner) return;
     const name = window.prompt("Novo nome do caderno:", active.name);
     if (name === null || !name.trim()) return;
-    renameHousehold(active.id, name);
+    setOptMsg(null);
+    const resultado = await renameHousehold(active.id, name);
+    registrarResultado(resultado, "Não foi possível renomear o caderno.");
+    if (!resultado?.ok) setOptMsg({ ok: false, text: resultado?.message || "Não foi possível renomear o caderno." });
   }
 
   function handleExport() {
@@ -221,6 +234,7 @@ export default function CadernosBar({
     }
     setBusy(true);
     const result = await deleteHousehold(active.id);
+    registrarResultado(result, "Não foi possível excluir o caderno.");
     setBusy(false);
     if (result.ok) setPanel(null);
     else setOptMsg({ ok: false, text: result.message });
@@ -233,6 +247,7 @@ export default function CadernosBar({
     if (!ok) return;
     setBusy(true);
     const result = await leaveHousehold(active.id);
+    registrarResultado(result, "Não foi possível sair do caderno.");
     setBusy(false);
     if (result.ok) setPanel(null);
     else setOptMsg({ ok: false, text: result.message });
@@ -244,6 +259,7 @@ export default function CadernosBar({
     const ok = await confirmar({ titulo: "Remover pessoa do caderno", mensagem: `Você está tirando ${nome} deste caderno. Os lançamentos que essa pessoa fez continuam no caderno, e ela deixa de ver e lançar aqui.`, textoConfirmar: "Remover", perigo: true });
     if (!ok) return;
     const result = await removeMember(active.id, uid);
+    registrarResultado(result, "Não foi possível remover a pessoa.");
     if (!result.ok && result.message) setOptMsg({ ok: false, text: result.message });
   }
 
@@ -459,7 +475,7 @@ export default function CadernosBar({
               </button>
             </div>
           </form>
-          {msgBox(joinMsg)}
+          {msgBox(!somenteLeitura && joinMsg?.text === TEXTO_NADA_SALVO_SOMENTE_LEITURA ? null : joinMsg)}
           {msgBox(optMsg)}
         </Dialog>
       )}

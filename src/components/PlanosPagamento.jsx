@@ -101,7 +101,10 @@ export function CodigoLiberacao({ user, autoFocus = false, onCodigoResgatado }) 
       </form>
       {erroCodigo && <p style={{ color: "var(--expense)", fontSize: 14, margin: "12px 0 0" }}>{erroCodigo}</p>}
       {sucessoCodigo && (
-        <p style={{ color: "var(--income)", fontSize: 14, margin: "12px 0 0", fontWeight: 600 }}>{sucessoCodigo}</p>
+        <div role="status" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", marginTop: 12 }}>
+          <p style={{ color: "var(--income)", fontSize: 14, margin: 0, fontWeight: 600 }}>{sucessoCodigo}</p>
+          <button type="button" onClick={() => setSucessoCodigo(null)} style={{ border: "1px solid currentColor", background: "transparent", color: "var(--income)", borderRadius: 8, padding: "5px 10px", fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>Fechar</button>
+        </div>
       )}
     </div>
   );

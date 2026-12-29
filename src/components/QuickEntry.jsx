@@ -298,7 +298,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
         </div>
       )}
 
-      {aviso && (
+      {aviso && (somenteLeitura || aviso.text !== TEXTO_NADA_SALVO_SOMENTE_LEITURA) && (
         <div style={{ marginTop: 10, fontSize: 13, color: aviso.info ? "var(--ink-soft)" : aviso.ok ? "var(--income)" : "var(--expense)" }}>
           {aviso.text}
           {aviso.link && (

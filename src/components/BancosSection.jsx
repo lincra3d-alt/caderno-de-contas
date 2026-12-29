@@ -10,6 +10,7 @@ import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { parseValorBR } from "../lib/quickParse";
 import { useConfirmacao } from "./ConfirmDialog";
 import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 function hojeISO() {
   const d = new Date();
@@ -22,6 +23,7 @@ const pend = (e) => (e.status || "pago") === "pendente";
 // banco com os próprios cartões, empréstimos, cofrinhos e movimentos.
 export default function BancosSection({ householdId, user, debts, entries, selectedMonth, onSelectEntry, categories, addCategory }) {
   const somenteLeitura = useSomenteLeitura();
+  const { executarGravacao } = useAvisosGravacao();
   const [aberto, setAberto] = useState(() => localStorage.getItem("cdc-banco") || null);
   const [novoBanco, setNovoBanco] = useState(false);
   const [bancoTexto, setBancoTexto] = useState("");
@@ -38,14 +40,15 @@ export default function BancosSection({ householdId, user, debts, entries, selec
   async function adicionarBanco(b) {
     if (somenteLeitura) return;
     if (!bancos.some((x) => x.key === b.key)) {
-      await addDoc(collection(db, "households", householdId, "dividas"), {
+      const ok = await executarGravacao(() => addDoc(collection(db, "households", householdId, "dividas"), {
         tipo: "banco",
         banco: b.key,
         nome: b.nome,
         createdAt: Date.now(),
         addedBy: user.uid,
         authorName: user.displayName,
-      });
+      }), "Não foi possível adicionar o banco. Ele não foi salvo.");
+      if (!ok) return;
     }
     setNovoBanco(false);
     setBancoTexto("");
@@ -230,6 +233,7 @@ const formBox = { border: "1px dashed var(--line)", borderRadius: 12, padding: 1
 
 function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debts, entries, selectedMonth, onSelectEntry, categories, addCategory }) {
   const somenteLeitura = useSomenteLeitura();
+  const { executarGravacao } = useAvisosGravacao();
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [formEmp, setFormEmp] = useState(null);
   const [formCof, setFormCof] = useState(null);
@@ -245,7 +249,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   async function categoriaQue(regex, padrao) {
     const achou = categories.find((c) => regex.test(norm(c)));
     if (achou) return achou;
-    await addCategory(padrao);
+    const resultado = await addCategory(padrao);
+    if (!resultado?.ok) throw new Error(resultado?.message || "Não foi possível salvar a categoria.");
     return padrao;
   }
 
@@ -257,6 +262,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
     const pagas = Math.max(0, Math.min(n, parseInt(formEmp.pagas, 10) || 0));
     if (!valor || !n || !formEmp.data) return;
     setBusy(true);
+    const ok = await executarGravacao(async () => {
     const nome = formEmp.nome.trim() || `Empréstimo ${banco.nome}`;
     const categoria = await categoriaQue(/emprest|financ|divida/, "Empréstimo");
     const ref = await addDoc(col("dividas"), {
@@ -288,8 +294,9 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         })
       )
     );
+    }, "Não foi possível concluir o cadastro do empréstimo. Confira as contas antes de tentar de novo, para não duplicar.");
     setBusy(false);
-    setFormEmp(null);
+    if (ok) setFormEmp(null);
   }
 
   async function salvarSaldo(e, emp) {
@@ -297,9 +304,12 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
     setAvisoLeitura(false);
     const valor = parseValorBR(saldoEdit.valor);
     setBusy(true);
-    await updateDoc(doc(db, "households", householdId, "dividas", emp.id), { saldoDevedor: valor > 0 ? valor : 0 });
+    const ok = await executarGravacao(
+      () => updateDoc(doc(db, "households", householdId, "dividas", emp.id), { saldoDevedor: valor > 0 ? valor : 0 }),
+      "Não foi possível salvar o saldo devedor. O valor anterior continua valendo."
+    );
     setBusy(false);
-    setSaldoEdit(null);
+    if (ok) setSaldoEdit(null);
   }
 
   async function excluirEmprestimo(emp) {
@@ -307,15 +317,17 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
     const abertas = entries.filter((e) => e.emprestimoId === emp.id && pend(e));
     const ok = await confirmar({ titulo: "Excluir empréstimo", mensagem: `Você está excluindo "${emp.nome}". As ${abertas.length} parcelas a pagar saem do caderno. As que já foram pagas ficam no histórico. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
-    await Promise.all(abertas.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id))));
-    await deleteDoc(doc(db, "households", householdId, "dividas", emp.id));
+    await executarGravacao(async () => {
+      await Promise.all(abertas.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id))));
+      await deleteDoc(doc(db, "households", householdId, "dividas", emp.id));
+    }, "Não foi possível concluir a exclusão do empréstimo. Confira o caderno antes de tentar de novo.");
   }
 
   async function criarCofrinho(e) {
     if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
     setAvisoLeitura(false);
     setBusy(true);
-    await addDoc(col("dividas"), {
+    const ok = await executarGravacao(() => addDoc(col("dividas"), {
       tipo: "cofrinho",
       banco: banco.key,
       nome: formCof.nome.trim() || "Cofrinho",
@@ -323,9 +335,9 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       saldoInicial: parseValorBR(formCof.saldo) || 0,
       createdAt: Date.now(),
       ...autor,
-    });
+    }), "Não foi possível criar o cofrinho. Ele não foi salvo.");
     setBusy(false);
-    setFormCof(null);
+    if (ok) setFormCof(null);
   }
 
   async function moverCofrinho(e, cof) {
@@ -334,6 +346,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
     const valor = parseValorBR(movCof.valor);
     if (!valor) return;
     setBusy(true);
+    const ok = await executarGravacao(async () => {
     const categoria = await categoriaQue(/reserva|invest|poupan|guardad/, "Reserva");
     const guardar = movCof.tipo === "guardar";
     await addDoc(col("lancamentos"), {
@@ -349,15 +362,19 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       banco: banco.key,
       ...autor,
     });
+    }, "Não foi possível concluir o movimento do cofrinho. Confira o extrato antes de tentar de novo, para não duplicar.");
     setBusy(false);
-    setMovCof(null);
+    if (ok) setMovCof(null);
   }
 
   async function excluirCofrinho(cof) {
     if (somenteLeitura) return;
     const ok = await confirmar({ titulo: "Excluir cofrinho", mensagem: `Você está excluindo o cofrinho "${cof.nome}". O que você guardou e resgatou continua no extrato. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
-    await deleteDoc(doc(db, "households", householdId, "dividas", cof.id));
+    await executarGravacao(
+      () => deleteDoc(doc(db, "households", householdId, "dividas", cof.id)),
+      "Não foi possível excluir o cofrinho. Ele continua no caderno."
+    );
   }
 
   async function removerBanco() {
@@ -369,8 +386,11 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
     const docs = debts.filter((d) => d.tipo === "banco" && d.banco === banco.key);
     const ok = await confirmar({ titulo: "Remover conta", mensagem: `Você está removendo ${banco.nome} das suas contas. Os lançamentos continuam no extrato.`, textoConfirmar: "Remover", perigo: true });
     if (!ok) return;
-    await Promise.all(docs.map((d) => deleteDoc(doc(db, "households", householdId, "dividas", d.id))));
-    voltar();
+    const gravou = await executarGravacao(
+      () => Promise.all(docs.map((d) => deleteDoc(doc(db, "households", householdId, "dividas", d.id)))),
+      "Não foi possível remover a conta. Confira a lista de contas antes de tentar de novo."
+    );
+    if (gravou) voltar();
   }
 
   const movimentos = r.movimentos.slice().sort((a, b) => b.date.localeCompare(a.date));

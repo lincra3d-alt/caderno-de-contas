@@ -365,15 +365,17 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
   }, [somenteLeitura]);
 
   const renameHousehold = useCallback(async (id, name) => {
-    if (somenteLeitura) return;
-    if (!households.some((h) => h.id === id && h.ownerId === user?.uid)) return;
+    if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
+    if (!households.some((h) => h.id === id && h.ownerId === user?.uid)) return { ok: false, message: "Só quem criou o caderno pode renomear." };
     const clean = (name || "").trim();
-    if (!clean) return;
+    if (!clean) return { ok: false, message: "Informe o novo nome do caderno." };
     try {
       await updateDoc(doc(db, "households", id), { name: clean });
       setHouseholds((prev) => prev.map((h) => (h.id === id ? { ...h, name: clean } : h)));
+      return { ok: true };
     } catch (err) {
       console.error(err);
+      return { ok: false, message: "Não foi possível renomear o caderno. O nome anterior continua valendo." };
     }
   }, [somenteLeitura, households, user]);
 
@@ -466,11 +468,11 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
 
   const addCategory = useCallback(
     async (name) => {
-      if (somenteLeitura) return;
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
       const clean = name.trim();
       const active = households.find((h) => h.id === activeId);
-      if (!clean || !active || active.ownerId !== user?.uid) return;
-      if (active.categories.some((c) => c.toLowerCase() === clean.toLowerCase())) return;
+      if (!clean || !active || active.ownerId !== user?.uid) return { ok: false, message: "Não foi possível adicionar a categoria neste caderno." };
+      if (active.categories.some((c) => c.toLowerCase() === clean.toLowerCase())) return { ok: true, jaExistia: true };
       try {
         await updateDoc(doc(db, "households", activeId), {
           categories: arrayUnion(clean),
@@ -478,8 +480,10 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
         setHouseholds((prev) =>
           prev.map((h) => (h.id === activeId ? { ...h, categories: [...h.categories, clean] } : h))
         );
+        return { ok: true };
       } catch (err) {
         console.error(err);
+        return { ok: false, message: "Não foi possível salvar a categoria. Ela não foi adicionada." };
       }
     },
     [households, activeId, somenteLeitura, user]
@@ -488,16 +492,18 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
   // Regra de categoria: "posto ipiranga" -> Transporte. Fica no caderno.
   const saveRule = useCallback(
     async (chave, categoria) => {
-      if (somenteLeitura) return;
-      if (!activeId || !chave || !categoria) return;
-      if (!households.some((h) => h.id === activeId && h.ownerId === user?.uid)) return;
+      if (somenteLeitura) return { ok: false, message: "Modo só leitura: escolha um plano ou resgate um código para voltar a alterar o caderno." };
+      if (!activeId || !chave || !categoria) return { ok: false, message: "Não foi possível salvar a regra de categoria." };
+      if (!households.some((h) => h.id === activeId && h.ownerId === user?.uid)) return { ok: false, message: "Não foi possível salvar a regra neste caderno." };
       try {
         await updateDoc(doc(db, "households", activeId), new FieldPath("regras", chave), categoria);
         setHouseholds((prev) =>
           prev.map((h) => (h.id === activeId ? { ...h, regras: { ...(h.regras || {}), [chave]: categoria } } : h))
         );
+        return { ok: true };
       } catch (err) {
         console.error(err);
+        return { ok: false, message: "Não foi possível salvar a regra de categoria. Ela não foi gravada." };
       }
     },
     [activeId, somenteLeitura, households, user]

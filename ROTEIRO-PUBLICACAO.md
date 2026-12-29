@@ -269,6 +269,18 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
          bloqueada avisa que também desbloqueia. Toda exclusão pede
          confirmação e toda ação do administrador abre modal antes
          de gravar, com histórico registrado depois.
+- [ ] Repetir na prévia depois da correção do aviso de erro ao
+      salvar, somente com conta de teste e em ambiente seguro:
+      provocar uma recusa de gravação sem tocar em dados reais, ou
+      usar o caminho equivalente disponível no ambiente de teste.
+      Logo depois da recusa, deixar a lista atualizar e conferir que
+      o aviso de que a gravação não foi concluída continua visível,
+      orientando conferir o caderno antes de lançar de novo. Fechar
+      o aviso manualmente em uma tentativa e, em outra, salvar com
+      sucesso para confirmar que só essas duas ações apagam o erro.
+      Conferir também um formulário aberto em modo só leitura:
+      liberar o acesso sem fechar o formulário e confirmar que o
+      aviso de só leitura some na hora, sem apagar o texto digitado.
 - [ ] Link público de parcelas: compartilhar uma compra parcelada,
       abrir o link sem login e confirmar que mostra parcelas/itens.
       Link antigo (sem expiração) continua abrindo; link novo expira

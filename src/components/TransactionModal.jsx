@@ -16,6 +16,7 @@ import { textoRegra } from "../lib/diasUteis";
 import { expiracaoShare } from "../lib/shareLink";
 import { useConfirmacao } from "./ConfirmDialog";
 import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 const SCOPES = [
   ["este", "Só este mês"],
@@ -54,6 +55,7 @@ function ScopePicker({ value, onChange, label }) {
 
 export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed, onSalvarSalario, onMudarRegra, contas = [], onSalvarDivisao, nomesSugeridos = [] }) {
   const somenteLeitura = useSomenteLeitura();
+  const { registrarErroGravacao, registrarSucessoGravacao } = useAvisosGravacao();
   const [verItens, setVerItens] = useState(false);
   // Divisão pelos itens da nota, editável no detalhe mesmo depois de salvo.
   const [divisaoEdit, setDivisaoEdit] = useState(null);
@@ -211,10 +213,12 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
       });
       const url = `${window.location.origin}/share/${entry.installmentGroupId}`;
       await navigator.clipboard.writeText(url);
+      registrarSucessoGravacao();
       setShareState("copied");
       setTimeout(() => setShareState("idle"), 2500);
     } catch (err) {
       console.error(err);
+      registrarErroGravacao("Não foi possível concluir o compartilhamento. Confira o link antes de enviar de novo.");
       setShareState("error");
     }
   }
@@ -243,10 +247,12 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
       });
       const url = `${window.location.origin}/share/${parte.id}`;
       await navigator.clipboard.writeText(url);
+      registrarSucessoGravacao();
       setShareState("copied");
       setTimeout(() => setShareState("idle"), 2500);
     } catch (err) {
       console.error(err);
+      registrarErroGravacao("Não foi possível concluir o compartilhamento. Confira o link antes de enviar de novo.");
       setShareState("error");
     }
   }
@@ -655,8 +661,8 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                       <button
                         type="button"
                         onClick={async () => {
-                          await onTogglePaid(entry.id, "pago", pagando.conta);
-                          setPagando(null);
+                          const ok = await onTogglePaid(entry.id, "pago", pagando.conta);
+                          if (ok) setPagando(null);
                         }}
                         style={{ flex: 1, padding: "8px 12px", border: "none", background: "var(--income)", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
                       >
@@ -851,9 +857,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                                 ? { tipo: "util", n: Math.max(1, Math.min(22, parseInt(regraEdit.n, 10) || 5)), sabado: regraEdit.sabado !== false }
                                 : null;
                               setWorking(true);
-                              await onMudarRegra(entry, regra, dia);
+                              const ok = await onMudarRegra(entry, regra, dia);
                               setWorking(false);
-                              setRegraEdit(null);
+                              if (ok) setRegraEdit(null);
                             }}
                             style={{ flex: 1, padding: "8px 12px", border: "none", background: "var(--ink)", color: "var(--paper)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                           >
@@ -939,8 +945,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     bruto={brutoDe(entry)}
                     onCancel={() => setConfigurando(false)}
                     onSave={async (cfg) => {
-                      await onSalvarSalario(entry, cfg);
-                      setConfigurando(false);
+                      const ok = await onSalvarSalario(entry, cfg);
+                      if (ok) setConfigurando(false);
+                      return ok;
                     }}
                   />
                 )}

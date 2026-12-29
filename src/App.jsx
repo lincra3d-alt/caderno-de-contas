@@ -35,6 +35,7 @@ import { usePin } from "./hooks/usePin";
 import PinGate, { PinBanner } from "./components/PinGate";
 import AssinaturaBanner from "./components/AssinaturaBanner";
 import { AvisoSomenteLeitura, ProvedorSomenteLeitura, barrarEnvioSomenteLeitura } from "./components/SomenteLeitura";
+import { ProvedorAvisosGravacao, useAvisosGravacao } from "./components/AvisosGravacao";
 import { useConfirmacao } from "./components/ConfirmDialog";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
@@ -183,7 +184,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [saveError, setSaveError] = useState(false);
+  // Erros de leitura das listas. Eles são separados do erro de
+  // gravação: uma lista atualizada limpa só o erro de carregamento
+  // daquela lista, nunca o aviso de que uma gravação foi recusada.
+  const [erroCarregamentoLancamentos, setErroCarregamentoLancamentos] = useState(false);
+  const [erroCarregamentoDividas, setErroCarregamentoDividas] = useState(false);
+  const { registrarErroGravacao, registrarSucessoGravacao } = useAvisosGravacao();
   const [viewMode, setViewMode] = useState("todos");
   const [selectedEntry, setSelectedEntry] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(() => mesDeHoje());
@@ -269,7 +275,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     setEntries([]);
     setDebts([]);
     setLoading(true);
-    setSaveError(false);
+    setErroCarregamentoLancamentos(false);
+    setErroCarregamentoDividas(false);
     setSelectedEntry(null);
     setImportAberto(false);
     setDevoAberto(false);
@@ -304,12 +311,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       q,
       (snapshot) => {
         setEntries(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setSaveError(false);
+        setErroCarregamentoLancamentos(false);
         setLoading(false);
       },
       (err) => {
         console.error(err);
-        setSaveError(true);
+        setErroCarregamentoLancamentos(true);
         setLoading(false);
       }
     );
@@ -375,7 +382,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         for (const p of planos) await aplicarPlanoSalario(p);
       } catch (err) {
         console.error(err);
-        setSaveError(true);
+        registrarErroGravacao();
       } finally {
         sincronizandoSalario.current = false;
       }
@@ -389,10 +396,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       q,
       (snapshot) => {
         setDebts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setErroCarregamentoDividas(false);
       },
       (err) => {
         console.error(err);
-        setSaveError(true);
+        setErroCarregamentoDividas(true);
       }
     );
     return () => unsubscribe();
@@ -655,7 +663,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   async function handleAddCategory() {
     if (somenteLeitura) return;
     if (!newCategoryName.trim()) return;
-    await addCategory(newCategoryName);
+    const resultado = await addCategory(newCategoryName);
+    if (!resultado?.ok) {
+      registrarErroGravacao(resultado?.message);
+      return;
+    }
+    registrarSucessoGravacao();
     setCategory(newCategoryName.trim());
     setNewCategoryName("");
     setShowNewCategory(false);
@@ -687,12 +700,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     );
   }
 
-  function pedirRegra(descricao, categoria) {
+  async function pedirRegra(descricao, categoria) {
     if (somenteLeitura) return;
     const chave = chaveRegra(descricao);
     if (!chave || !categoria || !saveRule || regras[chave] === categoria) return;
     const nome = descricao.replace(/\s*\(\d+\/\d+\)\s*$/, "");
-    if (window.confirm(`Usar sempre a categoria "${categoria}" quando aparecer "${nome}"?`)) saveRule(chave, categoria);
+    if (!window.confirm(`Usar sempre a categoria "${categoria}" quando aparecer "${nome}"?`)) return;
+    const resultado = await saveRule(chave, categoria);
+    if (resultado?.ok) registrarSucessoGravacao();
+    else registrarErroGravacao(resultado?.message);
   }
 
   // Pagar a fatura: todas as compras do cartão naquele mês ficam pagas de uma vez.
@@ -711,8 +727,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Confirma o pagamento da fatura. A conta escolhida é de onde o dinheiro
   // saiu, e é ela que perde saldo.
   async function confirmarFatura(conta) {
-    if (somenteLeitura) return;
-    if (!faturaPagar) return;
+    if (somenteLeitura) return false;
+    if (!faturaPagar) return false;
     try {
       await Promise.all(
         faturaPagar.abertas.map((e) =>
@@ -724,10 +740,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
       setFaturaPagar(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao("Não foi possível concluir o pagamento da fatura. Confira as compras antes de tentar de novo.");
+      return false;
     }
   }
 
@@ -830,10 +849,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           )
         );
       }
+      registrarSucessoGravacao();
       return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
       return false;
     }
   }
@@ -942,9 +962,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao("A compra foi salva, mas a divisão não foi concluída. Confira as partes a receber no extrato antes de dividir de novo, para não duplicar.");
+      return false;
     }
   }
 
@@ -1013,10 +1036,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       });
       removidos.forEach((l) => lote.delete(doc(col, l.id)));
       await lote.commit();
+      registrarSucessoGravacao();
       return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
       return false;
     }
   }
@@ -1049,10 +1073,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         });
         await lote.commit();
       }
+      registrarSucessoGravacao();
       return linhas.length;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
       return 0;
     }
   }
@@ -1172,8 +1197,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // chama com jaConfirmado para não perguntar duas vezes. A lixeira
   // da lista chama sem confirmar e o modal aparece aqui.
   async function handleDelete(id, escopo = "este", jaConfirmado = false) {
-    if (somenteLeitura) return;
-    if (!householdId) return;
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     const alvo = entries.find((e) => e.id === id);
     if (!jaConfirmado) {
       const ok = await confirmar({
@@ -1184,7 +1209,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         textoConfirmar: "Excluir",
         perigo: true,
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
     // Apagar um adiantamento marca o mês como "sem adiantamento", senão a
     // sincronização criaria ele de novo.
@@ -1195,12 +1220,14 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         const config = { ...cfg, pulados: Array.from(new Set([...(cfg.pulados || []), alvo.adiantamentoMes])), atualizadoEm: Date.now() };
         try {
           await aplicarPlanoSalario(planejarSalario(alvo.adiantamentoDe, grupo, entries, config));
+          registrarSucessoGravacao();
           setSelectedEntry(null);
+          return true;
         } catch (err) {
           console.error(err);
-          setSaveError(true);
+          registrarErroGravacao();
+          return false;
         }
-        return;
       }
     }
     try {
@@ -1221,33 +1248,39 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       await Promise.all(
         alvos.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id)))
       );
+      registrarSucessoGravacao();
       setSelectedEntry(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Liga, muda ou desliga adiantamento e descontos de uma entrada fixa que já
   // existe. Reaproveita os meses dela: nada de criar outra entrada.
   async function handleSalvarSalario(entry, cfg) {
-    if (somenteLeitura) return;
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const grupo = grupoDe(entry);
     const config = { ...cfg, atualizadoEm: Date.now() };
     try {
       await aplicarPlanoSalario(planejarSalario(entry.recurringGroupId, grupo, entries, configAtiva(config) ? config : null));
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Muda o dia de recebimento de uma entrada fixa que já existe, deste mês
   // em diante. Os meses que ainda não chegaram ficam "a receber".
   async function handleMudarRegra(entry, regra, dia) {
-    if (somenteLeitura) return;
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const hoje = hojeISO();
     const mesAtual = mesDeHoje();
     const alvos = grupoDe(entry).filter((e) => e.date.slice(0, 7) >= mesAtual);
@@ -1263,16 +1296,19 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         });
       });
       await lote.commit();
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Encerra uma despesa fixa: apaga deste mês em diante e mantém o histórico.
   async function handleEndRecurring(entry) {
-    if (somenteLeitura) return;
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const futuras = entries.filter(
       (e) => e.recurringGroupId === entry.recurringGroupId && e.date >= entry.date
     );
@@ -1282,24 +1318,27 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       textoConfirmar: "Encerrar e apagar",
       perigo: true,
     });
-    if (!ok) return;
+    if (!ok) return false;
     try {
       await Promise.all(
         futuras.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id)))
       );
+      registrarSucessoGravacao();
       setSelectedEntry(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Lança mais meses de uma despesa fixa que está chegando ao fim.
   async function handleExtendRecurring(entry) {
-    if (somenteLeitura) return;
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const grupo = entries.filter((e) => e.recurringGroupId === entry.recurringGroupId);
-    if (grupo.length === 0) return;
+    if (grupo.length === 0) return false;
     const ultima = grupo.reduce((max, e) => (e.date > max.date ? e : max), grupo[0]);
     const hoje = hojeISO();
     const regra = ultima.type === "receita" ? ultima.regraDia : null;
@@ -1328,9 +1367,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
@@ -1358,8 +1400,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Converte um lançamento (avulso ou parcelado) em despesa fixa.
   async function handleConvertToFixed(entry) {
-    if (somenteLeitura) return;
-    if (!householdId) return;
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     const base = entry.desc.replace(/\s*\(\d+\/\d+\)$/, "");
     try {
       // Sai o que existia deste mês em diante, entra a fixa no lugar.
@@ -1389,10 +1431,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
       setSelectedEntry(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
@@ -1407,10 +1452,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function handleUpdate(id, changes, escopo = "este") {
-    if (somenteLeitura) return;
-    if (!householdId) return;
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     const alvo = entries.find((e) => e.id === id);
-    if (!alvo) return;
+    if (!alvo) return false;
     // Salário com descontos: o valor digitado é o bruto daquele mês.
     if (alvo.salarioBruto != null && changes.amount !== undefined) {
       const { amount: bruto, ...resto } = changes;
@@ -1454,8 +1499,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             return updateDoc(doc(db, "households", householdId, "lancamentos", e.id), limparVazios(proprios));
           })
         );
+        registrarSucessoGravacao();
         setSelectedEntry(null);
-        return;
+        return true;
       }
 
       if (alvo.installmentGroupId && changes.desc) {
@@ -1468,6 +1514,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       await updateDoc(doc(db, "households", householdId, "lancamentos", id), limparVazios(changes));
 
       // Se a parcela editada tiver um link compartilhado, mantém o link em dia.
+      let linkFalhou = false;
       const target = entries.find((e) => e.id === id);
       if (target?.installmentGroupId) {
         const shareRef = doc(db, "shares", target.installmentGroupId);
@@ -1488,18 +1535,28 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               expiresAt: expiracaoShare(groupEntries.map((g) => g.date)),
             },
             { merge: true }
-          ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));
+          ).catch((e) => {
+            console.warn("Não foi possível atualizar o link da parcela:", e);
+            linkFalhou = true;
+          });
         }
       }
+      if (linkFalhou) {
+        registrarErroGravacao("O lançamento foi salvo, mas o link compartilhado não foi atualizado. Confira o link antes de enviar de novo.");
+      } else {
+        registrarSucessoGravacao();
+      }
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   async function handleTogglePaid(id, newStatus, pagoDe = "") {
-    if (somenteLeitura) return;
-    if (!householdId) return;
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     try {
       // Guarda o dia em que foi pago ou recebido: é esse dia que mexe no
       // saldo da conta, não a data de vencimento.
@@ -1510,6 +1567,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         pagoDe: newStatus === "pago" && pagoDe ? pagoDe : deleteField(),
       });
 
+      let linkFalhou = false;
       const target = entries.find((e) => e.id === id);
       if (target?.installmentGroupId) {
         const shareRef = doc(db, "shares", target.installmentGroupId);
@@ -1530,12 +1588,22 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               expiresAt: expiracaoShare(groupEntries.map((g) => g.date)),
             },
             { merge: true }
-          ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));
+          ).catch((e) => {
+            console.warn("Não foi possível atualizar o link da parcela:", e);
+            linkFalhou = true;
+          });
         }
       }
+      if (linkFalhou) {
+        registrarErroGravacao("A situação foi salva, mas o link compartilhado não foi atualizado. Confira o link antes de enviar de novo.");
+      } else {
+        registrarSucessoGravacao();
+      }
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
@@ -1653,9 +1721,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         )}
 
         <main className={`cdc-page${aba === "lancar" && !consultando ? " cdc-page-narrow" : ""}`}>
-        {saveError && (
+        {(erroCarregamentoLancamentos || erroCarregamentoDividas) && (
           <div role="alert" className="cdc-card" style={{ marginBottom: 16, padding: "12px 16px", fontSize: 13, lineHeight: 1.55, color: "var(--expense)", borderColor: "var(--expense)" }}>
-            Não foi possível carregar ou salvar agora. Confira sua internet e recarregue a página. Enquanto este aviso estiver aqui, não considere um lançamento como salvo sem conferir no extrato.
+            Não foi possível carregar {erroCarregamentoLancamentos && erroCarregamentoDividas ? "os lançamentos e as contas" : erroCarregamentoLancamentos ? "os lançamentos" : "as contas"} agora. A lista pode estar desatualizada. Confira sua internet e recarregue a página.
           </div>
         )}
         {!ativoProprio && !somenteLeituraAssinatura && (
@@ -2806,6 +2874,7 @@ function AuthenticatedApp() {
   return (
     <>
     <AvisoCodigoResgatado mensagem={avisoCodigo} onFechar={() => setAvisoCodigo(null)} />
+    <ProvedorAvisosGravacao>
     <Ledger
       user={user}
       householdId={householdId}
@@ -2831,6 +2900,7 @@ function AuthenticatedApp() {
       householdError={hError}
       onRecarregarCadernos={recarregarCadernos}
     />
+    </ProvedorAvisosGravacao>
     {!assinatura.admin && !assinatura.somenteLeitura && (
       <PinBanner user={user} temPin={pin.temPin} onMudou={pin.recarregar} />
     )}

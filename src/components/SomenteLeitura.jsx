@@ -37,7 +37,11 @@ export function barrarEnvioSomenteLeitura(evento, somenteLeitura, avisar) {
 }
 
 export function AvisoSomenteLeitura({ visivel = true, style }) {
-  if (!visivel) return null;
+  const somenteLeitura = useSomenteLeitura();
+  // Se o acesso for liberado com o formulário aberto, o aviso some
+  // na hora. Ele não pode continuar dizendo que nada foi salvo por
+  // causa do modo só leitura quando esse modo já acabou.
+  if (!visivel || !somenteLeitura) return null;
   return (
     <p
       role="alert"
