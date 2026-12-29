@@ -65,6 +65,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [avisoLeitura, setAvisoLeitura] = useState(false);
+  const [erroAcao, setErroAcao] = useState(null);
   const [form, setForm] = useState(null);
   const [editScope, setEditScope] = useState("este");
   const [deleteScope, setDeleteScope] = useState("este");
@@ -128,7 +129,34 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     return 1;
   };
 
+  async function executarAcao(operacao, mensagemErro) {
+    setErroAcao(null);
+    try {
+      const resultado = await operacao();
+      if (resultado === false) {
+        setErroAcao(mensagemErro);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error(err);
+      registrarErroGravacao(mensagemErro);
+      setErroAcao(mensagemErro);
+      return false;
+    }
+  }
+
+  async function alternarSituacao(novoStatus, pagoDe) {
+    return executarAcao(
+      () => onTogglePaid(entry.id, novoStatus, pagoDe),
+      novoStatus === "pago"
+        ? "Não foi possível marcar como pago. A situação anterior continua valendo. Confira o lançamento antes de tentar de novo."
+        : "Não foi possível marcar como pendente. A situação anterior continua valendo. Confira o lançamento antes de tentar de novo."
+    );
+  }
+
   function startEdit() {
+    setErroAcao(null);
     setForm({
       // Na parcelada a numeração fica fora do campo, senão o usuário teria
       // que reescrever o "(2/6)" na mão.
@@ -149,32 +177,43 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     if (barrarEnvioSomenteLeitura(ev, somenteLeitura, () => setAvisoLeitura(true))) return;
     setAvisoLeitura(false);
     const value = parseFloat(String(form.amount).replace(",", "."));
-    if (!form.desc.trim() || !value || value <= 0) return;
+    if (!form.desc.trim() || !value || value <= 0) {
+      setErroAcao("Confira a descrição e o valor. Nada foi salvo ainda.");
+      return;
+    }
     setSavingEdit(true);
-    await onUpdate(
-      entry.id,
-      {
-        desc: form.desc.trim(),
-        amount: value,
-        category: form.category,
-        date: form.date,
-        type: form.type,
-        // Sem cartão o campo vira string vazia, que o App entende como
-        // "tirar do cartão" e limpa também a fatura.
-        cardId: form.cardId || "",
-        faturaMes: form.cardId ? form.faturaMes : "",
-      },
-      emGrupo ? editScope : "este"
+    const ok = await executarAcao(
+      () =>
+        onUpdate(
+          entry.id,
+          {
+            desc: form.desc.trim(),
+            amount: value,
+            category: form.category,
+            date: form.date,
+            type: form.type,
+            // Sem cartão o campo vira string vazia, que o App entende como
+            // "tirar do cartão" e limpa também a fatura.
+            cardId: form.cardId || "",
+            faturaMes: form.cardId ? form.faturaMes : "",
+          },
+          emGrupo ? editScope : "este"
+        ),
+      "Não foi possível salvar a edição. O texto continua aqui para você conferir e tentar de novo."
     );
     setSavingEdit(false);
-    setEditing(false);
+    if (ok) setEditing(false);
   }
 
   async function confirmDelete() {
     if (somenteLeitura) return;
     setWorking(true);
-    await onDelete(entry.id, emGrupo ? deleteScope : "este");
+    const ok = await executarAcao(
+      () => onDelete(entry.id, emGrupo ? deleteScope : "este"),
+      "Não foi possível excluir o lançamento. Ele continua no caderno. Confira antes de tentar de novo."
+    );
     setWorking(false);
+    if (ok) setConfirmingDelete(false);
   }
 
   async function convertToFixed() {
@@ -189,7 +228,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     });
     if (!ok) return;
     setWorking(true);
-    await onConvertToFixed(entry);
+    await executarAcao(
+      () => onConvertToFixed(entry),
+      "Não foi possível transformar em despesa fixa. Confira o lançamento antes de tentar de novo."
+    );
     setWorking(false);
   }
 
@@ -350,6 +392,23 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
         <button onClick={onClose} style={{ position: "absolute", top: 14, right: 14, border: "none", background: "none", cursor: "pointer", color: "var(--ink-soft)" }}>
           <X size={18} />
         </button>
+
+        {erroAcao && (
+          <div
+            role="alert"
+            style={{
+              border: "1px solid var(--expense)",
+              background: "rgba(192,71,46,0.08)",
+              color: "var(--expense)",
+              padding: "10px 12px",
+              margin: "0 28px 14px 0",
+              fontSize: 13,
+              lineHeight: 1.5,
+            }}
+          >
+            {erroAcao}
+          </div>
+        )}
 
         {editing ? (
           <form onSubmit={saveEdit}>
@@ -636,7 +695,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                       // Pergunta a conta sempre, inclusive lançamento de cartão
                       // marcado pago direto (fatura lançada como um item só):
                       // sem a conta, o saldo não mexe.
-                      if (contas.length === 0) onTogglePaid(entry.id, "pago");
+                      if (contas.length === 0) alternarSituacao("pago");
                       else setPagando({ conta: contas.some((b) => b.key === entry.banco) ? entry.banco : "" });
                     }}
                     className={isPaid ? "ativo entrada" : ""}
@@ -644,7 +703,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   >
                     <CheckCircle2 size={15} /> Pago
                   </button>
-                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && alternarSituacao("pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
                     <Clock size={15} /> A pagar
                   </button>
                 </div>
@@ -661,7 +720,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                       <button
                         type="button"
                         onClick={async () => {
-                          const ok = await onTogglePaid(entry.id, "pago", pagando.conta);
+                          const ok = await alternarSituacao("pago", pagando.conta);
                           if (ok) setPagando(null);
                         }}
                         style={{ flex: 1, padding: "8px 12px", border: "none", background: "var(--income)", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
@@ -695,10 +754,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               <div style={{ border: `1px solid ${isPaid ? "rgba(31,138,99,0.35)" : "rgba(201,162,39,0.45)"}`, background: isPaid ? "rgba(31,138,99,0.07)" : "rgba(201,162,39,0.08)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
                 <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 8 }}>SITUAÇÃO</div>
                 <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
-                  <button type="button" disabled={somenteLeitura} onClick={() => !isPaid && onTogglePaid(entry.id, "pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => !isPaid && alternarSituacao("pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
                     <CheckCircle2 size={15} /> {isPaid ? "Recebido" : "Já caiu"}
                   </button>
-                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && alternarSituacao("pendente")} className={!isPaid ? "ativo" : ""} style={{ flex: 1 }}>
                     <Clock size={15} /> A receber
                   </button>
                 </div>
@@ -753,7 +812,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <>
                     Valor ajustado só neste mês. Os outros meses seguem a configuração do salário.
                     <button
-                      disabled={somenteLeitura} onClick={() => onUpdate(entry.id, { adiantamentoManual: false })}
+                      disabled={somenteLeitura} onClick={() => executarAcao(() => onUpdate(entry.id, { adiantamentoManual: false }), "Não foi possível voltar ao valor automático. O ajuste manual continua valendo.")}
                       className="cdc-btn"
                       style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                     >
@@ -857,7 +916,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                                 ? { tipo: "util", n: Math.max(1, Math.min(22, parseInt(regraEdit.n, 10) || 5)), sabado: regraEdit.sabado !== false }
                                 : null;
                               setWorking(true);
-                              const ok = await onMudarRegra(entry, regra, dia);
+                              const ok = await executarAcao(() => onMudarRegra(entry, regra, dia), "Não foi possível salvar o dia de recebimento. A regra anterior continua valendo.");
                               setWorking(false);
                               if (ok) setRegraEdit(null);
                             }}
@@ -897,14 +956,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   {!fixaAte && <button
-                    disabled={somenteLeitura} onClick={() => onExtendRecurring(entry)}
+                    disabled={somenteLeitura} onClick={() => executarAcao(() => onExtendRecurring(entry), "Não foi possível estender a despesa fixa. Confira os meses antes de tentar de novo.")}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
                     <Repeat size={13} /> Estender 12 meses
                   </button>}
                   <button
-                    disabled={somenteLeitura} onClick={() => onEndRecurring(entry)}
+                    disabled={somenteLeitura} onClick={() => executarAcao(() => onEndRecurring(entry), "Não foi possível encerrar a despesa fixa. Confira os meses antes de tentar de novo.")}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--expense)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
@@ -945,7 +1004,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     bruto={brutoDe(entry)}
                     onCancel={() => setConfigurando(false)}
                     onSave={async (cfg) => {
-                      const ok = await onSalvarSalario(entry, cfg);
+                      const ok = await executarAcao(() => onSalvarSalario(entry, cfg), "Não foi possível salvar a configuração do salário. A configuração anterior continua valendo.");
                       if (ok) setConfigurando(false);
                       return ok;
                     }}
@@ -972,7 +1031,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
             {false && (
               <button
-                onClick={() => onTogglePaid(entry.id, isPaid ? "pendente" : "pago")}
+                onClick={() => alternarSituacao(isPaid ? "pendente" : "pago")}
                 className="cdc-btn"
                 style={{
                   width: "100%",
@@ -1014,7 +1073,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
             {somenteLeitura ? null : !confirmingDelete ? (
               <button
-                onClick={() => { setDeleteScope("este"); setConfirmingDelete(true); }}
+                onClick={() => { setErroAcao(null); setDeleteScope("este"); setConfirmingDelete(true); }}
                 className="cdc-btn"
                 style={{ ...secondaryBtn, width: "100%", background: "none", color: "var(--expense)" }}
               >

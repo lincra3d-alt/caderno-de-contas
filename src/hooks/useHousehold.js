@@ -463,7 +463,7 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
         return { ok: false, message: "Não foi possível remover a pessoa." };
       }
     },
-    [user, households]
+    [user, households, somenteLeitura]
   );
 
   const addCategory = useCallback(

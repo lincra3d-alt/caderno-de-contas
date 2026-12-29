@@ -281,6 +281,18 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       Conferir também um formulário aberto em modo só leitura:
       liberar o acesso sem fechar o formulário e confirmar que o
       aviso de só leitura some na hora, sem apagar o texto digitado.
+- [ ] Repetir na prévia depois da correção do menu dos cadernos e do
+      detalhe do lançamento: entrar com a conta de teste e confirmar
+      que o caderno abre sem tela em branco e que o menu dos cadernos
+      desenha. Abrir Pessoas e convite e Configurações e conferir as
+      ações de gerar e cancelar convite, entrar com código, criar,
+      renomear, excluir, sair e remover pessoa, com sucesso e com
+      falha quando der para preparar sem tocar em dados reais. No
+      detalhe de um lançamento de teste, provocar falha segura ao
+      editar, excluir e marcar como pago ou pendente: a janela tem
+      que continuar aberta, o texto digitado tem que ficar e o erro
+      tem que aparecer dentro da janela, sem depender do aviso atrás
+      dela.
 - [ ] Link público de parcelas: compartilhar uma compra parcelada,
       abrir o link sem login e confirmar que mostra parcelas/itens.
       Link antigo (sem expiração) continua abrindo; link novo expira

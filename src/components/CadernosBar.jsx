@@ -8,6 +8,7 @@ import { signOutUser } from "../firebase";
 import { ehAdmin } from "../lib/assinatura";
 import { useConfirmacao } from "./ConfirmDialog";
 import { TEXTO_NADA_SALVO_SOMENTE_LEITURA, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 function exportarCSV(caderno, entries, cartoes) {
   const nomeCartao = Object.fromEntries(cartoes.map((c) => [c.id, c.nome]));
@@ -109,6 +110,11 @@ export default function CadernosBar({
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const somenteLeitura = useSomenteLeitura();
   const { registrarErroGravacao, registrarSucessoGravacao } = useAvisosGravacao();
+
+  function registrarResultado(resultado, mensagemPadrao) {
+    if (resultado?.ok) registrarSucessoGravacao();
+    else registrarErroGravacao(resultado?.message || mensagemPadrao);
+  }
 
   // O ativo pode ser compartilhado quando a pessoa vencida só tem
   // caderno de outra pessoa. Nome, membros, configurações e
