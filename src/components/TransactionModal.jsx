@@ -13,6 +13,10 @@ import { hojeISO } from "../lib/saldoContas";
 import RegraDiaCampos from "./RegraDiaCampos";
 import { EscolherConta } from "./PagarDialog";
 import { textoRegra } from "../lib/diasUteis";
+import { expiracaoShare } from "../lib/shareLink";
+import { useConfirmacao } from "./ConfirmDialog";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 const SCOPES = [
   ["este", "Só este mês"],
@@ -50,6 +54,8 @@ function ScopePicker({ value, onChange, label }) {
 }
 
 export default function TransactionModal({ entry, allEntries, debts, categories, cartoes, onClose, onTogglePaid, onDelete, onUpdate, onEndRecurring, onExtendRecurring, onConvertToFixed, onSalvarSalario, onMudarRegra, contas = [], onSalvarDivisao, nomesSugeridos = [] }) {
+  const somenteLeitura = useSomenteLeitura();
+  const { registrarErroGravacao, registrarSucessoGravacao } = useAvisosGravacao();
   const [verItens, setVerItens] = useState(false);
   // Divisão pelos itens da nota, editável no detalhe mesmo depois de salvo.
   const [divisaoEdit, setDivisaoEdit] = useState(null);
@@ -58,11 +64,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   const [shareState, setShareState] = useState("idle"); // idle | busy | copied | error
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
+  const [erroAcao, setErroAcao] = useState(null);
   const [form, setForm] = useState(null);
   const [editScope, setEditScope] = useState("este");
   const [deleteScope, setDeleteScope] = useState("este");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [working, setWorking] = useState(false);
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [configurando, setConfigurando] = useState(false);
   const [regraEdit, setRegraEdit] = useState(null); // { tipo, n, sabado, dia }
   // Ao marcar como pago: de qual conta saiu o dinheiro.
@@ -120,7 +129,34 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     return 1;
   };
 
+  async function executarAcao(operacao, mensagemErro) {
+    setErroAcao(null);
+    try {
+      const resultado = await operacao();
+      if (resultado === false) {
+        setErroAcao(mensagemErro);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error(err);
+      registrarErroGravacao(mensagemErro);
+      setErroAcao(mensagemErro);
+      return false;
+    }
+  }
+
+  async function alternarSituacao(novoStatus, pagoDe) {
+    return executarAcao(
+      () => onTogglePaid(entry.id, novoStatus, pagoDe),
+      novoStatus === "pago"
+        ? "Não foi possível marcar como pago. A situação anterior continua valendo. Confira o lançamento antes de tentar de novo."
+        : "Não foi possível marcar como pendente. A situação anterior continua valendo. Confira o lançamento antes de tentar de novo."
+    );
+  }
+
   function startEdit() {
+    setErroAcao(null);
     setForm({
       // Na parcelada a numeração fica fora do campo, senão o usuário teria
       // que reescrever o "(2/6)" na mão.
@@ -138,48 +174,69 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function saveEdit(ev) {
-    ev.preventDefault();
+    if (barrarEnvioSomenteLeitura(ev, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const value = parseFloat(String(form.amount).replace(",", "."));
-    if (!form.desc.trim() || !value || value <= 0) return;
+    if (!form.desc.trim() || !value || value <= 0) {
+      setErroAcao("Confira a descrição e o valor. Nada foi salvo ainda.");
+      return;
+    }
     setSavingEdit(true);
-    await onUpdate(
-      entry.id,
-      {
-        desc: form.desc.trim(),
-        amount: value,
-        category: form.category,
-        date: form.date,
-        type: form.type,
-        // Sem cartão o campo vira string vazia, que o App entende como
-        // "tirar do cartão" e limpa também a fatura.
-        cardId: form.cardId || "",
-        faturaMes: form.cardId ? form.faturaMes : "",
-      },
-      emGrupo ? editScope : "este"
+    const ok = await executarAcao(
+      () =>
+        onUpdate(
+          entry.id,
+          {
+            desc: form.desc.trim(),
+            amount: value,
+            category: form.category,
+            date: form.date,
+            type: form.type,
+            // Sem cartão o campo vira string vazia, que o App entende como
+            // "tirar do cartão" e limpa também a fatura.
+            cardId: form.cardId || "",
+            faturaMes: form.cardId ? form.faturaMes : "",
+          },
+          emGrupo ? editScope : "este"
+        ),
+      "Não foi possível salvar a edição. O texto continua aqui para você conferir e tentar de novo."
     );
     setSavingEdit(false);
-    setEditing(false);
+    if (ok) setEditing(false);
   }
 
   async function confirmDelete() {
+    if (somenteLeitura) return;
     setWorking(true);
-    await onDelete(entry.id, emGrupo ? deleteScope : "este");
+    const ok = await executarAcao(
+      () => onDelete(entry.id, emGrupo ? deleteScope : "este"),
+      "Não foi possível excluir o lançamento. Ele continua no caderno. Confira antes de tentar de novo."
+    );
     setWorking(false);
+    if (ok) setConfirmingDelete(false);
   }
 
   async function convertToFixed() {
-    const ok = window.confirm(
-      group
-        ? `Transformar "${entry.desc.replace(/\s*\(\d+\/\d+\)$/, "")}" em despesa fixa?\n\nAs parcelas a partir de agora saem, e no lugar entra uma despesa que se repete todo mês pelo mesmo valor.`
-        : `Transformar "${entry.desc}" em despesa fixa, repetindo todo mês pelo mesmo valor?`
-    );
+    if (somenteLeitura) return;
+    const ok = await confirmar({
+      titulo: "Transformar em despesa fixa",
+      mensagem: group
+        ? `Você está transformando "${entry.desc.replace(/\s*\(\d+\/\d+\)$/, "")}" em despesa fixa. As parcelas a partir de agora são apagadas, e no lugar entra uma despesa que se repete todo mês pelo mesmo valor. Não dá para desfazer.`
+        : `Você está transformando "${entry.desc}" em despesa fixa, repetindo todo mês pelo mesmo valor. O lançamento atual sai e a fixa entra no lugar.`,
+      textoConfirmar: "Transformar",
+      perigo: true,
+    });
     if (!ok) return;
     setWorking(true);
-    await onConvertToFixed(entry);
+    await executarAcao(
+      () => onConvertToFixed(entry),
+      "Não foi possível transformar em despesa fixa. Confira o lançamento antes de tentar de novo."
+    );
     setWorking(false);
   }
 
   async function handleShare() {
+    if (somenteLeitura) return;
     if (!group) return;
     setShareState("busy");
     const baseDesc = entry.desc.replace(/\s*\(\d+\/\d+\)$/, "");
@@ -192,13 +249,18 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
         sharedByName: entry.authorName || null,
         ownerId: auth.currentUser?.uid || null,
         updatedAt: Date.now(),
+        // Link público expira 180 dias após a última parcela;
+        // compartilhar de novo renova. Ver src/lib/shareLink.js.
+        expiresAt: expiracaoShare(group.map((g) => g.date)),
       });
       const url = `${window.location.origin}/share/${entry.installmentGroupId}`;
       await navigator.clipboard.writeText(url);
+      registrarSucessoGravacao();
       setShareState("copied");
       setTimeout(() => setShareState("idle"), 2500);
     } catch (err) {
       console.error(err);
+      registrarErroGravacao("Não foi possível concluir o compartilhamento. Confira o link antes de enviar de novo.");
       setShareState("error");
     }
   }
@@ -206,6 +268,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   // Link para a pessoa da divisão acompanhar a parte dela, com os itens
   // que são dela na nota, o total e a data combinada.
   async function handleShareDivisao(compra, parte = entry) {
+    if (somenteLeitura) return;
     setShareState("busy");
     try {
       const itens =
@@ -222,13 +285,16 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
         sharedByName: parte.authorName || entry.authorName || null,
         ownerId: auth.currentUser?.uid || null,
         updatedAt: Date.now(),
+        expiresAt: expiracaoShare([parte.date]),
       });
       const url = `${window.location.origin}/share/${parte.id}`;
       await navigator.clipboard.writeText(url);
+      registrarSucessoGravacao();
       setShareState("copied");
       setTimeout(() => setShareState("idle"), 2500);
     } catch (err) {
       console.error(err);
+      registrarErroGravacao("Não foi possível concluir o compartilhamento. Confira o link antes de enviar de novo.");
       setShareState("error");
     }
   }
@@ -236,6 +302,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   // Monta a divisão a partir do que já está salvo: partes a receber ligadas
   // e o dono gravado em cada item da nota.
   function abrirDivisao() {
+    if (somenteLeitura) return;
     const ligados = (allEntries || []).filter(
       (e) => entry.divisaoId && e.divisaoId === entry.divisaoId && e.type === "receita"
     );
@@ -261,6 +328,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function salvarDivisaoEdit() {
+    if (somenteLeitura) return;
     if (!divisaoEdit || salvandoDivisao) return;
     const pessoas = pessoasValidas(divisaoEdit, entry.amount);
     if (divisaoEdit.ativa && !pessoas.length) {
@@ -276,7 +344,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
     const ok = await onSalvarDivisao(entry, divisaoEdit);
     setSalvandoDivisao(false);
     if (ok) setDivisaoEdit(null);
-    else setErroDivisao("Não foi possível salvar a divisão agora. Tente de novo.");
+    else if (ok === false) setErroDivisao("Não foi possível salvar a divisão agora. Tente de novo.");
   }
 
   const secondaryBtn = {
@@ -325,8 +393,26 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
           <X size={18} />
         </button>
 
+        {erroAcao && (
+          <div
+            role="alert"
+            style={{
+              border: "1px solid var(--expense)",
+              background: "rgba(192,71,46,0.08)",
+              color: "var(--expense)",
+              padding: "10px 12px",
+              margin: "0 28px 14px 0",
+              fontSize: 13,
+              lineHeight: 1.5,
+            }}
+          >
+            {erroAcao}
+          </div>
+        )}
+
         {editing ? (
           <form onSubmit={saveEdit}>
+            <AvisoSomenteLeitura visivel={avisoLeitura} />
             <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 14 }}>
               EDITANDO LANÇAMENTO
             </div>
@@ -496,7 +582,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               <button
                 type="button"
                 className="cdc-btn-ghost"
-                onClick={abrirDivisao}
+                disabled={somenteLeitura} onClick={abrirDivisao}
                 style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", justifyContent: "center", marginBottom: 14 }}
               >
                 <Users size={15} /> {entry.divisaoId || entry.notaItens.some((i) => i.dono) ? "Editar a divisão pelos itens" : "Dividir pelos itens da nota"}
@@ -555,8 +641,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                           <button
                             type="button"
                             className="cdc-btn-ghost"
-                            onClick={() => handleShareDivisao(entry, e)}
-                            disabled={shareState === "busy"}
+                            disabled={somenteLeitura || shareState === "busy"} onClick={() => handleShareDivisao(entry, e)}
                             title={`Copiar link para ${e.devedor || "a pessoa"} ver os itens e o total dela`}
                             style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, padding: "3px 8px" }}
                           >
@@ -584,8 +669,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <button
                     type="button"
                     className="cdc-btn-ghost"
-                    onClick={() => handleShareDivisao(compra)}
-                    disabled={shareState === "busy"}
+                    disabled={somenteLeitura || shareState === "busy"} onClick={() => handleShareDivisao(compra)}
                     style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10 }}
                   >
                     {shareState === "copied" ? <Check size={13} /> : <Share2 size={13} />}
@@ -604,12 +688,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                 <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
                   <button
                     type="button"
+                    disabled={somenteLeitura}
+                    title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a marcar como pago" : undefined}
                     onClick={() => {
-                      if (isPaid) return;
+                      if (isPaid || somenteLeitura) return;
                       // Pergunta a conta sempre, inclusive lançamento de cartão
                       // marcado pago direto (fatura lançada como um item só):
                       // sem a conta, o saldo não mexe.
-                      if (contas.length === 0) onTogglePaid(entry.id, "pago");
+                      if (contas.length === 0) alternarSituacao("pago");
                       else setPagando({ conta: contas.some((b) => b.key === entry.banco) ? entry.banco : "" });
                     }}
                     className={isPaid ? "ativo entrada" : ""}
@@ -617,11 +703,16 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   >
                     <CheckCircle2 size={15} /> Pago
                   </button>
-                  <button type="button" onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && alternarSituacao("pendente")} className={!isPaid ? "ativo saida" : ""} style={{ flex: 1 }}>
                     <Clock size={15} /> A pagar
                   </button>
                 </div>
-                {pagando && !isPaid && (
+                {somenteLeitura && !isPaid && (
+                  <div style={{ fontSize: 12, color: "var(--ink-soft)", marginBottom: 10 }}>
+                    Modo só leitura: para marcar como pago, escolha um plano ou resgate um código de liberação. Nada foi alterado neste lançamento.
+                  </div>
+                )}
+                {pagando && !isPaid && !somenteLeitura && (
                   <div style={{ borderTop: "1px dashed var(--line)", paddingTop: 10, marginBottom: 10 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Pago com dinheiro de qual conta?</div>
                     <EscolherConta contas={contas} valor={pagando.conta} onChange={(conta) => setPagando({ conta })} />
@@ -629,8 +720,8 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                       <button
                         type="button"
                         onClick={async () => {
-                          await onTogglePaid(entry.id, "pago", pagando.conta);
-                          setPagando(null);
+                          const ok = await alternarSituacao("pago", pagando.conta);
+                          if (ok) setPagando(null);
                         }}
                         style={{ flex: 1, padding: "8px 12px", border: "none", background: "var(--income)", color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
                       >
@@ -663,10 +754,10 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               <div style={{ border: `1px solid ${isPaid ? "rgba(31,138,99,0.35)" : "rgba(201,162,39,0.45)"}`, background: isPaid ? "rgba(31,138,99,0.07)" : "rgba(201,162,39,0.08)", borderRadius: 12, padding: 14, marginBottom: 16 }}>
                 <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 8 }}>SITUAÇÃO</div>
                 <div className="cdc-seg" style={{ width: "100%", marginBottom: 10 }}>
-                  <button type="button" onClick={() => !isPaid && onTogglePaid(entry.id, "pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => !isPaid && alternarSituacao("pago")} className={isPaid ? "ativo entrada" : ""} style={{ flex: 1 }}>
                     <CheckCircle2 size={15} /> {isPaid ? "Recebido" : "Já caiu"}
                   </button>
-                  <button type="button" onClick={() => isPaid && onTogglePaid(entry.id, "pendente")} className={!isPaid ? "ativo" : ""} style={{ flex: 1 }}>
+                  <button type="button" disabled={somenteLeitura} onClick={() => isPaid && alternarSituacao("pendente")} className={!isPaid ? "ativo" : ""} style={{ flex: 1 }}>
                     <Clock size={15} /> A receber
                   </button>
                 </div>
@@ -721,7 +812,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   <>
                     Valor ajustado só neste mês. Os outros meses seguem a configuração do salário.
                     <button
-                      onClick={() => onUpdate(entry.id, { adiantamentoManual: false })}
+                      disabled={somenteLeitura} onClick={() => executarAcao(() => onUpdate(entry.id, { adiantamentoManual: false }), "Não foi possível voltar ao valor automático. O ajuste manual continua valendo.")}
                       className="cdc-btn"
                       style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                     >
@@ -741,8 +832,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     PARCELA {entry.installmentIndex} DE {entry.installmentTotal}
                   </div>
                   <button
-                    onClick={handleShare}
-                    disabled={shareState === "busy"}
+                    disabled={somenteLeitura || shareState === "busy"} onClick={handleShare}
                     className="cdc-btn"
                     style={{
                       display: "flex",
@@ -826,9 +916,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                                 ? { tipo: "util", n: Math.max(1, Math.min(22, parseInt(regraEdit.n, 10) || 5)), sabado: regraEdit.sabado !== false }
                                 : null;
                               setWorking(true);
-                              await onMudarRegra(entry, regra, dia);
+                              const ok = await executarAcao(() => onMudarRegra(entry, regra, dia), "Não foi possível salvar o dia de recebimento. A regra anterior continua valendo.");
                               setWorking(false);
-                              setRegraEdit(null);
+                              if (ok) setRegraEdit(null);
                             }}
                             style={{ flex: 1, padding: "8px 12px", border: "none", background: "var(--ink)", color: "var(--paper)", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                           >
@@ -866,14 +956,14 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   {!fixaAte && <button
-                    onClick={() => onExtendRecurring(entry)}
+                    disabled={somenteLeitura} onClick={() => executarAcao(() => onExtendRecurring(entry), "Não foi possível estender a despesa fixa. Confira os meses antes de tentar de novo.")}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
                     <Repeat size={13} /> Estender 12 meses
                   </button>}
                   <button
-                    onClick={() => onEndRecurring(entry)}
+                    disabled={somenteLeitura} onClick={() => executarAcao(() => onEndRecurring(entry), "Não foi possível encerrar a despesa fixa. Confira os meses antes de tentar de novo.")}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--expense)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
@@ -881,7 +971,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                   </button>
                   {entradaFixa && onSalvarSalario && !configurando && (
                     <button
-                      onClick={() => setConfigurando(true)}
+                      disabled={somenteLeitura} onClick={() => setConfigurando(true)}
                       className="cdc-btn"
                       style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                     >
@@ -914,8 +1004,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     bruto={brutoDe(entry)}
                     onCancel={() => setConfigurando(false)}
                     onSave={async (cfg) => {
-                      await onSalvarSalario(entry, cfg);
-                      setConfigurando(false);
+                      const ok = await executarAcao(() => onSalvarSalario(entry, cfg), "Não foi possível salvar a configuração do salário. A configuração anterior continua valendo.");
+                      if (ok) setConfigurando(false);
+                      return ok;
                     }}
                   />
                 )}
@@ -940,7 +1031,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
             {false && (
               <button
-                onClick={() => onTogglePaid(entry.id, isPaid ? "pendente" : "pago")}
+                onClick={() => alternarSituacao(isPaid ? "pendente" : "pago")}
                 className="cdc-btn"
                 style={{
                   width: "100%",
@@ -963,11 +1054,13 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               </button>
             )}
 
+            {!somenteLeitura && (
             <button onClick={startEdit} className="cdc-btn" style={{ ...secondaryBtn, width: "100%", marginBottom: 10 }}>
               <Pencil size={15} /> Editar lançamento
             </button>
+            )}
 
-            {entry.type === "despesa" && !fixa && (
+            {!somenteLeitura && entry.type === "despesa" && !fixa && (
               <button
                 onClick={convertToFixed}
                 disabled={working}
@@ -978,9 +1071,9 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
               </button>
             )}
 
-            {!confirmingDelete ? (
+            {somenteLeitura ? null : !confirmingDelete ? (
               <button
-                onClick={() => { setDeleteScope("este"); setConfirmingDelete(true); }}
+                onClick={() => { setErroAcao(null); setDeleteScope("este"); setConfirmingDelete(true); }}
                 className="cdc-btn"
                 style={{ ...secondaryBtn, width: "100%", background: "none", color: "var(--expense)" }}
               >
@@ -1001,7 +1094,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
                     ? `Vai apagar ${quantosNoEscopo(deleteScope)} de ${tamanhoGrupo} ${group ? "parcelas" : "meses"}. Não dá para desfazer.`
                     : adiantamento
                       ? `O adiantamento deste mês sai e o salário de ${monthLabel(somarMeses(entry.adiantamentoMes || mesEntry, 1))} volta a vir sem esse desconto. Os outros meses continuam.`
-                      : "Esse lançamento vai sair do extrato. Não dá para desfazer."}
+                      : "Você está excluindo este lançamento. Ele vai sair do extrato. Não dá para desfazer. Deseja fazer isso mesmo?"}
                 </div>
 
                 <div style={{ display: "flex", gap: 8 }}>
@@ -1026,6 +1119,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
           </>
         )}
       </div>
+      {elementoConfirmacao}
     </div>
   );
 }

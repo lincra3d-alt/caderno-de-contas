@@ -19,11 +19,17 @@ import {
   BookOpen,
   Landmark,
   PlayCircle,
+  ReceiptText,
+  QrCode,
+  Link2,
+  BadgeCheck,
 } from "lucide-react";
 import TutorialVideo from "./TutorialVideo";
 import { TUTORIAIS, TUTORIAIS_VITRINE } from "../lib/tutoriais";
 import { signInWithGoogle } from "../firebase";
 import { parseRapido } from "../lib/quickParse";
+import { PRAZO_LIBERACAO } from "../lib/assinatura";
+import { VersaoRodape } from "./SobreApp";
 import { theme, globalStyle, formatBRL, formatDateShort } from "../lib/theme";
 
 const FRASES = ["almoço 45 no crédito nubank", "uber 23,50 ontem", "recebi salário 3200", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
@@ -80,6 +86,16 @@ const css = `
   .lp-video-lista { display: flex; flex-direction: column; gap: 8px; }
   .lp-video-lista button { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 12px; padding: 12px 14px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
   .lp-video-lista button.ativo { background: var(--ink); color: var(--cream); border-color: var(--ink); }
+  .lp-pricing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; max-width: 820px; margin: 42px auto 0; }
+  .lp-price { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 28px; box-shadow: var(--shadow); }
+  .lp-price.destaque { border: 2px solid var(--teal); background: linear-gradient(160deg, #fff, var(--teal-soft)); }
+  .lp-price-value { font-size: 42px; font-weight: 800; letter-spacing: -0.035em; margin: 10px 0 4px; }
+  .lp-price ul { list-style: none; padding: 0; margin: 20px 0 24px; display: grid; gap: 10px; color: var(--ink-soft); font-size: 14px; }
+  .lp-price li { display: flex; gap: 8px; align-items: flex-start; }
+  .lp-faq { max-width: 820px; margin: 38px auto 0; display: grid; gap: 12px; }
+  .lp-faq details { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .lp-faq summary { cursor: pointer; font-weight: 700; }
+  .lp-faq p { color: var(--ink-soft); line-height: 1.65; margin: 12px 0 0; font-size: 14px; }
   @media (max-width: 980px) {
     .lp-videos { grid-template-columns: minmax(0, 1fr); }
     .lp-video-lista { flex-direction: row; flex-wrap: wrap; }
@@ -92,13 +108,11 @@ const css = `
     .lp-hero { padding: 44px 0 64px; }
     .lp-h1 { font-size: 33px; }
     .lp-lead { font-size: 16px; }
-    .lp-features, .lp-steps { grid-template-columns: minmax(0, 1fr); }
+    .lp-features, .lp-steps, .lp-pricing { grid-template-columns: minmax(0, 1fr); }
     .lp-section { padding: 60px 0; }
     .lp-h2 { font-size: 28px; }
-    .lp-collage { height: 420px; }
-    .lp-photo:nth-child(1) { height: 170px !important; top: 0 !important; }
-    .lp-photo:nth-child(2) { height: 220px !important; top: 24px !important; }
-    .lp-photo:nth-child(3) { height: 230px !important; top: 140px !important; }
+    .lp-collage { height: 400px; }
+    .lp-photo:nth-child(1) { height: 380px !important; top: 0 !important; }
     .lp-cta { padding: 36px 24px; }
     .lp-nav-cta-text { display: none; }
     .lp-google { width: 100%; justify-content: center; }
@@ -244,19 +258,19 @@ function CartaoShot() {
           <span>vence dia 20</span>
         </div>
         <div style={{ fontSize: 10, opacity: 0.75, marginTop: 8 }}>Fatura de dezembro</div>
-        <div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>R$ 1.932,40</div>
+        <div className="mono" style={{ fontSize: 18, fontWeight: 800 }}>R$ 847,30</div>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--ink-soft)", marginBottom: 4 }}>
         <span>Limite usado</span>
-        <span className="mono">R$ 3.400 de R$ 5.000</span>
+        <span className="mono">R$ 1.480 de R$ 3.000</span>
       </div>
       <div style={{ height: 6, borderRadius: 3, background: "var(--line)", overflow: "hidden", display: "flex" }}>
         <div style={{ width: "39%", height: "100%", background: "var(--gold, #C9A227)" }} />
         <div style={{ width: "29%", height: "100%", background: "#5B5F8A" }} />
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, marginTop: 5 }}>
-        <span style={{ color: "var(--ink-soft)" }}>cartão R$ 1.932 · empréstimo R$ 1.468</span>
-        <strong className="mono" style={{ color: "var(--income)" }}>livre R$ 1.600</strong>
+        <span style={{ color: "var(--ink-soft)" }}>cartão R$ 847 · empréstimo R$ 633</span>
+        <strong className="mono" style={{ color: "var(--income)" }}>livre R$ 1.520</strong>
       </div>
     </div>
   );
@@ -369,7 +383,7 @@ function ContasShot() {
         </div>
       ))}
       <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 0 0", borderTop: "1px dashed var(--line)", fontSize: 10, color: "var(--teal)" }}>
-        <PiggyBank size={11} /> Cofrinho Viagem, fora do total <strong className="mono" style={{ marginLeft: "auto" }}>R$ 1.200,00</strong>
+        <PiggyBank size={11} /> Cofrinho Viagem, fora do total <strong className="mono" style={{ marginLeft: "auto" }}>R$ 650,00</strong>
       </div>
     </div>
   );
@@ -380,18 +394,18 @@ function SalarioShot() {
     <div className="lp-mini">
       <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6 }}>Salário em fevereiro</div>
       {[
-        ["Adiantamento em 20/02", "R$ 2.000,00"],
-        ["Salário líquido em 05/02", "R$ 3.000,00"],
+        ["Adiantamento em 20/02", "R$ 840,00"],
+        ["Salário líquido em 05/02", "R$ 1.960,00"],
       ].map(([t, v]) => (
         <div key={t} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "3px 0" }}>
           <span style={{ color: "var(--ink-soft)" }}>{t}</span>
           <strong className="mono" style={{ color: "var(--income)" }}>{v}</strong>
         </div>
       ))}
-      <div style={{ fontSize: 10, color: "var(--ink-faint)", padding: "2px 0 4px" }}>bruto R$ 5.000 − adiantamento de janeiro R$ 2.000</div>
+      <div style={{ fontSize: 10, color: "var(--ink-faint)", padding: "2px 0 4px" }}>bruto R$ 2.800 − adiantamento de janeiro R$ 840</div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, paddingTop: 5, borderTop: "1px solid var(--line)" }}>
         <strong>Total do salário no ciclo</strong>
-        <strong className="mono">R$ 5.000,00</strong>
+        <strong className="mono">R$ 2.800,00</strong>
       </div>
     </div>
   );
@@ -422,7 +436,37 @@ function DevoShot() {
   );
 }
 
+function NotaShot() {
+  const itens = [
+    ["Arroz 5 kg", "Você", "R$ 24,90", true],
+    ["Queijo muçarela", "Amigo", "R$ 18,40", false],
+    ["Presunto", "Amigo", "R$ 12,75", false],
+    ["Café 500 g", "Você", "R$ 16,90", true],
+  ];
+  return (
+    <div className="lp-mini" style={{ padding: 0, overflow: "hidden" }}>
+      <div style={{ padding: "10px 12px", background: "var(--ink)", color: "var(--cream)", display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 11 }}>
+        <QrCode size={14} color="var(--seafoam)" /> Nota fiscal · itens divididos
+      </div>
+      {itens.map(([nome, dono, valor, meu]) => (
+        <div key={nome} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 12px", borderTop: "1px solid var(--line)" }}>
+          <span style={{ width: 18, height: 18, borderRadius: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", background: meu ? "var(--teal-soft)" : "rgba(192,71,46,0.10)", color: meu ? "var(--teal)" : "var(--expense)", fontSize: 10, fontWeight: 800 }}>
+            {dono.charAt(0)}
+          </span>
+          <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nome}</span>
+          <span style={{ color: "var(--ink-faint)", fontSize: 10 }}>{dono}</span>
+          <strong className="mono">{valor}</strong>
+        </div>
+      ))}
+      <div style={{ display: "flex", alignItems: "center", gap: 7, padding: "9px 12px", background: "var(--paper)", borderTop: "1px dashed var(--line-strong)", color: "var(--teal)", fontWeight: 700, fontSize: 11 }}>
+        <Link2 size={13} /> Link para o amigo pagar R$ 31,15
+      </div>
+    </div>
+  );
+}
+
 const RECURSOS = [
+  { Icon: ReceiptText, titulo: "Nota fiscal dividida item a item", texto: "Leia o QR Code da nota, veja cada produto dentro do app e marque o que é de cada pessoa. Depois envie um link mostrando os itens e o valor que a outra pessoa precisa pagar.", Shot: NotaShot },
   { Icon: Zap, titulo: "Lançamento em 3 segundos", texto: "Escreva ou fale do jeito que você falaria: \"almoço 45 no crédito nubank\". O app separa valor, categoria, data, cartão e parcelas sozinho.", Shot: QuickDemo },
   { Icon: Wallet, titulo: "Quanto está livre de verdade", texto: "Nada de ilusão de saldo. O app desconta faturas, contas a vencer e o que você guardou, e mostra quanto dá para gastar por dia.", Shot: LivreShot },
   { Icon: Landmark, titulo: "Todas as contas num lugar", texto: "Cada banco com seus cartões, empréstimos e cofrinhos. Veja o saldo de cada conta e o total delas, com os cofrinhos à parte.", Shot: ContasShot },
@@ -435,9 +479,7 @@ const RECURSOS = [
 ];
 
 const FOTOS = [
-  { src: "/criador/rio.jpg", legenda: "Rio de Janeiro", style: { width: "64%", height: 230, left: "2%", top: 10, transform: "rotate(-5deg)", zIndex: 1 }, pos: "22% 40%" },
-  { src: "/criador/torcida.jpg", legenda: "Dia de jogo", style: { width: "40%", height: 290, right: "0%", top: 40, transform: "rotate(6deg)", zIndex: 2 }, pos: "50% 30%" },
-  { src: "/criador/praia.jpg", legenda: "Mar e sol", style: { width: "44%", height: 300, left: "24%", top: 175, transform: "rotate(-1.5deg)", zIndex: 3 }, pos: "60% 55%" },
+  { src: "/criador/rio.jpg", legenda: "Robson Adriano", style: { width: "82%", height: 460, left: "9%", top: 6, transform: "rotate(-1.5deg)", zIndex: 1 }, pos: "29% 38%" },
 ];
 
 // Vídeos curtos de passo a passo, os mesmos da ajuda dentro do app.
@@ -520,12 +562,13 @@ export default function LandingPage() {
             <p className="lp-lead">
               Anote um gasto em segundos, por texto ou voz. O Caderno de Contas junta contas, cartões, parcelas, empréstimos, salário e cofrinhos num só lugar e mostra o dinheiro que está livre de verdade.
             </p>
-            {botaoGoogle("Começar grátis com Google")}
+            {botaoGoogle("Testar 7 dias grátis com Google")}
             {err && <div style={{ marginTop: 12, fontSize: 13, color: "#FF9D85" }}>{err}</div>}
             <div className="lp-trust">
               <span><ShieldCheck size={15} /> Sem criar senha</span>
               <span><Smartphone size={15} /> Celular e computador</span>
-              <span><CheckCircle2 size={15} /> Grátis para usar</span>
+              <span><CheckCircle2 size={15} /> 7 dias grátis, sem cartão</span>
+              <span><CheckCircle2 size={15} /> Aviso antes do teste acabar</span>
             </div>
           </div>
           <HeroShot />
@@ -577,6 +620,100 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <section className="lp-section" id="precos">
+        <div className="lp-wrap">
+          <div style={{ textAlign: "center" }}>
+            <div className="lp-kicker">Preço simples</div>
+            <h2 className="lp-h2">Teste por 7 dias. Depois, escolha seu plano.</h2>
+            <p className="lp-sub" style={{ margin: "0 auto" }}>Sem cartão para começar e sem cobrança automática. O app avisa antes do teste acabar e antes da renovação vencer, e você só paga se decidir continuar.</p>
+          </div>
+          <div className="lp-pricing">
+            <article className="lp-price">
+              <div style={{ fontWeight: 800 }}>Mensal</div>
+              <div className="lp-price-value">R$ 9,90<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/mês</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Para organizar as contas mês a mês.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> 7 dias grátis, sem cartão</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
+            <article className="lp-price">
+              <div style={{ fontWeight: 800 }}>Trimestral</div>
+              <div className="lp-price-value">R$ 24,75<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/3 meses</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado desde o início, já no fim do teste. Você paga 2 meses e meio e usa 3: R$ 24,75 em vez de R$ 29,70.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Liberado desde o início</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
+            <article className="lp-price">
+              <div style={{ fontWeight: 800 }}>Semestral</div>
+              <div className="lp-price-value">R$ 49,50<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/6 meses</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado após o primeiro mês pago. Você paga 5 meses e usa 6: R$ 49,50 em vez de R$ 59,40.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Recompensa de quem continua</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
+            <article className="lp-price destaque">
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
+                <strong>Anual</strong>
+                <span style={{ background: "var(--teal)", color: "#fff", borderRadius: 999, padding: "4px 9px", fontSize: 11, fontWeight: 800 }}>2 MESES GRÁTIS</span>
+              </div>
+              <div className="lp-price-value">R$ 99,90<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/ano</span></div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado após o primeiro mês pago. Você paga 10 meses e usa 12: R$ 99,90 em vez de R$ 118,80.</div>
+              <ul>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Recompensa de quem continua</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
+              </ul>
+              {botaoGoogle("Começar teste grátis")}
+            </article>
+          </div>
+
+          <div style={{ textAlign: "center", marginTop: 72 }}>
+            <div className="lp-kicker">Perguntas frequentes</div>
+            <h2 className="lp-h2">Antes de começar</h2>
+          </div>
+          <div className="lp-faq">
+            <details>
+              <summary>Meus dados financeiros estão seguros?</summary>
+              <p>Você entra com sua conta Google, sem criar outra senha. Cada caderno só pode ser acessado por você e pelas pessoas que você convidar. O Caderno de Contas não pede senha do banco nem movimenta seu dinheiro.</p>
+            </details>
+            <details>
+              <summary>Como funciona o teste de 7 dias?</summary>
+              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Dentro do app, um aviso mostra quanto tempo falta, com dias, horas e minutos na última semana, e fica mais visível nos últimos 2 dias, para o fim do teste não pegar você de surpresa. Se você não assinar, o caderno entra em modo só leitura no fim do período: você continua vendo todos os seus dados, lançamentos, dívidas e gráficos, mas não lança, edita nem exclui nada até escolher um plano. Seus dados continuam guardados.</p>
+            </details>
+            <details>
+              <summary>Como eu pago depois do teste?</summary>
+              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, você escolhe o mensal de R$ 9,90 ou o trimestral de R$ 24,75 por 3 meses, liberados desde o início. Após o primeiro mês pago, o semestral de R$ 49,50 por 6 meses e o anual de R$ 99,90 por 12 meses são desbloqueados como recompensa de quem continua, com 2 meses grátis no anual em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado {PRAZO_LIBERACAO} após o envio. Quem já assina também é avisado dentro do app uma semana antes de o plano vencer, para renovar sem interrupção.</p>
+            </details>
+            <details>
+              <summary>O que acontece se meu plano vencer?</summary>
+              <p>Seu caderno entra em modo só leitura. Você entra, vê tudo, lançamentos, dívidas, contas e gráficos, e pode exportar seus dados, mas não lança, edita nem exclui nada. Para voltar a lançar, escolha um plano e pague via Pix ou resgate um código de liberação. Assim que o acesso é liberado, você volta a lançar sem sair e entrar de novo.</p>
+            </details>
+            <details>
+              <summary>Posso apagar minha conta e meus dados?</summary>
+              <p>Sim. Você pode pedir a exclusão da conta e dos dados pelo suporte. Antes de apagar, também pode exportar seus lançamentos em CSV dentro do app.</p>
+            </details>
+            <details>
+              <summary>Como falo com o suporte?</summary>
+              <p>Se algo não funcionar ou você tiver dúvida sobre pagamento e acesso, fale com o suporte pelos canais informados na tela de assinatura. Informe o e-mail usado no login para a resposta ser mais rápida.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
       <section className="lp-section">
         <div className="lp-wrap lp-creator">
           <div className="lp-collage">
@@ -591,13 +728,15 @@ export default function LandingPage() {
             <div className="lp-kicker">Quem criou</div>
             <h2 className="lp-h2">Criado por Robson Adriano</h2>
             <p className="lp-sub" style={{ marginBottom: 16 }}>
-              O Caderno de Contas nasceu de uma necessidade real: anotar os gastos sem perder tempo e saber, de verdade, quanto sobra no fim do mês, mesmo com cartão, parcelas e contas da casa no meio.
+              Eu criei o Caderno de Contas primeiro para mim. Minha rotina é corrida, o dinheiro entra em partes, salário e adiantamento, e sai em cartão, parcela, empréstimo e conta dividida. Eu precisava anotar em segundos e saber, de verdade, quanto estava livre, sem montar planilha e sem me enganar com o saldo da conta.
             </p>
             <p className="lp-sub" style={{ marginBottom: 26 }}>
-              Cada função foi pensada para o dia a dia brasileiro: Pix, cartão de crédito, parcelamento e conta dividida com quem mora junto.
+              Uso o app todos os dias para controlar as minhas próprias contas. É por isso que cada função existe: porque fez falta na prática, do adiantamento que não pode ser contado duas vezes à nota do mercado dividida item a item.
             </p>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <img src="/criador/torcida.jpg" alt="" style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", objectPosition: "50% 35%", border: "3px solid #fff", boxShadow: "0 4px 14px rgba(26,35,50,0.2)" }} />
+              <span style={{ width: 72, height: 72, flexShrink: 0, borderRadius: "50%", overflow: "hidden", border: "3px solid #fff", boxShadow: "0 4px 14px rgba(26,35,50,0.2)", display: "inline-block" }}>
+                <img src="/criador/rio.jpg" alt="" style={{ width: "100%", height: "100%", display: "block", objectFit: "cover", objectPosition: "29% 36%", transform: "scale(3.4)", transformOrigin: "29% 36%" }} />
+              </span>
               <div>
                 <div style={{ fontWeight: 700 }}>Robson Adriano</div>
                 <div style={{ fontSize: 13, color: "var(--ink-soft)" }}>Criador do Caderno de Contas</div>
@@ -612,9 +751,9 @@ export default function LandingPage() {
           <div className="lp-cta">
             <div style={{ maxWidth: 560 }}>
               <h2 style={{ fontSize: 32, fontWeight: 800, letterSpacing: "-0.03em", margin: "0 0 10px", lineHeight: 1.15 }}>Coloque suas contas em ordem hoje</h2>
-              <p style={{ margin: 0, fontSize: 16, lineHeight: 1.6, color: "rgba(241,250,238,0.75)" }}>Entre com sua conta Google e comece pelo primeiro gasto. Leva menos tempo que ler esta frase.</p>
+              <p style={{ margin: 0, fontSize: 16, lineHeight: 1.6, color: "rgba(241,250,238,0.75)" }}>Entre com sua conta Google e teste tudo por 7 dias, sem cartão. Leva menos tempo que ler esta frase.</p>
             </div>
-            {botaoGoogle("Entrar com Google")}
+            {botaoGoogle("Testar 7 dias grátis")}
           </div>
         </div>
       </section>
@@ -622,6 +761,7 @@ export default function LandingPage() {
       <footer style={{ borderTop: "1px solid var(--line)", padding: "26px 0", fontSize: 13, color: "var(--ink-soft)" }}>
         <div className="lp-wrap" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <span>© {new Date().getFullYear()} Caderno de Contas</span>
+          <VersaoRodape />
           <span>Criado por Robson Adriano</span>
         </div>
       </footer>

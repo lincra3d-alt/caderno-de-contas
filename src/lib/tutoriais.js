@@ -91,7 +91,7 @@ const fixa = (() => {
 const salario = (() => {
   const detalhe = (o = {}) => [
     titulo("Salário · entrada fixa"),
-    linha("valor", "Salário bruto por mês", "R$ 5.000,00"),
+    linha("valor", "Salário bruto por mês", "R$ 2.800,00"),
     linha("dia", "Dia de recebimento", "todo dia 5"),
     ...(!o.form ? [lado(botao("estender", "Estender 12 meses"), botao("adiant", "Tem adiantamento?"))] : []),
     ...(o.form
@@ -101,7 +101,7 @@ const salario = (() => {
             ? [
                 lado(campo("diaAd", "Dia do adiantamento", o.dia ?? "20"), campo("inicio", "Primeiro adiantamento em", o.inicio ?? "jan/2027")),
                 seg("tipoAd", ["Fixo em reais", "% do salário"], "% do salário"),
-                campo("pct", "Valor", o.pct ?? "40"),
+                campo("pct", "Valor", o.pct ?? "30"),
                 botao("salvar", "Salvar", true),
               ]
             : []),
@@ -112,22 +112,22 @@ const salario = (() => {
     id: "salario",
     titulo: "Salário com adiantamento",
     passos: [
-      { tela: "Despesas", els: [titulo("Janeiro de 2027"), linha("sal", "Salário · fixa", "+ R$ 5.000,00", { cor: VERDE }), linha("l2", "Aluguel · fixa", "− R$ 1.200,00", { cor: VERMELHO })], foco: "sal", clique: true, legenda: "Abra o seu salário, que já é uma entrada fixa. Ele é reaproveitado, nada é duplicado." },
+      { tela: "Despesas", els: [titulo("Janeiro de 2027"), linha("sal", "Salário · fixa", "+ R$ 2.800,00", { cor: VERDE }), linha("l2", "Aluguel · fixa", "− R$ 950,00", { cor: VERMELHO })], foco: "sal", clique: true, legenda: "Abra o seu salário, que já é uma entrada fixa. Ele é reaproveitado, nada é duplicado." },
       { tela: "Detalhes", novaTela: true, els: detalhe(), foco: "adiant", clique: true, legenda: "No quadro da entrada fixa, toque em Tem adiantamento?" },
       { tela: "Detalhes", els: detalhe({ form: true, on: false }), foco: "tem", clique: true, legenda: "Marque Tem adiantamento." },
       { tela: "Detalhes", els: detalhe({ form: true, on: true, dia: "20" }), foco: "diaAd", digitar: "diaAd", legenda: "Informe o dia em que o adiantamento cai." },
       { tela: "Detalhes", els: detalhe({ form: true, on: true, inicio: "jan/2027" }), foco: "inicio", digitar: "inicio", legenda: "Escolha o mês do primeiro adiantamento. Ele pode ser antes do primeiro salário programado." },
-      { tela: "Detalhes", els: detalhe({ form: true, on: true, pct: "40" }), foco: "pct", digitar: "pct", legenda: "Diga se é um valor fixo ou uma porcentagem do salário." },
+      { tela: "Detalhes", els: detalhe({ form: true, on: true, pct: "30" }), foco: "pct", digitar: "pct", legenda: "Diga se é um valor fixo ou uma porcentagem do salário." },
       { tela: "Detalhes", els: detalhe({ form: true, on: true }), foco: "salvar", clique: true, legenda: "Salve. O adiantamento de janeiro é descontado do salário de fevereiro." },
       {
         tela: "Visão geral",
         novaTela: true,
         els: [
           titulo("Salário em fevereiro de 2027"),
-          linha("r1", "Adiantamento recebido em 20/02", "R$ 2.000,00", { cor: VERDE }),
-          linha("r2", "Salário líquido em 05/02", "R$ 3.000,00", { cor: VERDE }),
-          linha("r3", "bruto R$ 5.000,00 − adiantamento de janeiro R$ 2.000,00"),
-          linha("r4", "Total do salário no ciclo", "R$ 5.000,00", { forte: true }),
+          linha("r1", "Adiantamento recebido em 20/02", "R$ 840,00", { cor: VERDE }),
+          linha("r2", "Salário líquido em 05/02", "R$ 1.960,00", { cor: VERDE }),
+          linha("r3", "bruto R$ 2.800,00 − adiantamento de janeiro R$ 840,00"),
+          linha("r4", "Total do salário no ciclo", "R$ 2.800,00", { forte: true }),
         ],
         foco: "r4",
         dur: 3600,
@@ -165,10 +165,10 @@ const desconto = (() => {
         novaTela: true,
         els: [
           titulo("Salário de março de 2027"),
-          linha("b", "Salário bruto", "R$ 5.000,00"),
-          linha("a", "Adiantamento de fevereiro", "−R$ 2.000,00", { cor: VERMELHO }),
+          linha("b", "Salário bruto", "R$ 2.800,00"),
+          linha("a", "Adiantamento de fevereiro", "−R$ 840,00", { cor: VERMELHO }),
           linha("n", "Notebook", "−R$ 300,00", { cor: VERMELHO }),
-          linha("l", "Líquido que cai na conta", "R$ 2.700,00", { forte: true, cor: VERDE }),
+          linha("l", "Líquido que cai na conta", "R$ 1.660,00", { forte: true, cor: VERDE }),
         ],
         foco: "n",
         dur: 3400,

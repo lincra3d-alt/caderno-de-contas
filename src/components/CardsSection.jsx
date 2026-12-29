@@ -8,6 +8,9 @@ import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { bancoDoCartao, infoBanco, detectarBanco, bancosEmUso } from "../lib/bancos";
 import PagarDialog from "./PagarDialog";
 import { contaDoLimite } from "../lib/limite";
+import { useConfirmacao } from "./ConfirmDialog";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 // A coleção no banco continua se chamando "dividas" para aproveitar as regras
 // que já estão publicadas e não perder nada que já foi cadastrado.
@@ -24,6 +27,9 @@ export function faturaDoLancamento(entry) {
 }
 
 export default function CardsSection({ householdId, user, cards, entries, selectedMonth, onSelectEntry, bancoFiltro = null, titulo = "Meus cartões", mostrarLegado = true }) {
+  const somenteLeitura = useSomenteLeitura();
+  const { executarGravacao } = useAvisosGravacao();
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [showForm, setShowForm] = useState(false);
   const [nome, setNome] = useState("");
   const [bancoTexto, setBancoTexto] = useState("");
@@ -37,6 +43,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
   const [busy, setBusy] = useState(false);
   const [editandoId, setEditandoId] = useState(null);
   const [editForm, setEditForm] = useState(null);
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
 
   function abrirEdicao(card) {
     setEditForm({
@@ -52,20 +59,21 @@ export default function CardsSection({ householdId, user, cards, entries, select
   }
 
   async function salvarEdicao(e, card) {
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     if (!editForm.nome.trim()) return;
     const valor = parseFloat(String(editForm.limite).replace(",", "."));
     setBusy(true);
-    await updateDoc(doc(db, "households", householdId, "dividas", card.id), {
+    const ok = await executarGravacao(() => updateDoc(doc(db, "households", householdId, "dividas", card.id), {
       nome: editForm.nome.trim(),
       limite: valor > 0 ? valor : 0,
       diaFechamento: Math.min(28, Math.max(1, parseInt(editForm.fechamento, 10) || 1)),
       diaVencimento: Math.min(28, Math.max(1, parseInt(editForm.vencimento, 10) || 10)),
       banco: editForm.banco || null,
       limiteCompartilhado: Boolean(editForm.compartilhado),
-    });
+    }), "Não foi possível salvar o cartão. Os dados anteriores continuam valendo.");
     setBusy(false);
-    setEditandoId(null);
+    if (ok) setEditandoId(null);
   }
 
   const cartoes = useMemo(
@@ -75,14 +83,15 @@ export default function CardsSection({ householdId, user, cards, entries, select
   const legado = useMemo(() => (mostrarLegado ? cards.filter((c) => !c.tipo) : []), [cards, mostrarLegado]);
 
   async function handleCreate(e) {
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseFloat(String(limite).replace(",", "."));
     // Sem nome escrito, o cartão leva o nome do banco escolhido.
     const nomeFinal = nome.trim() || (banco ? banco.nome : bancoTexto.trim());
     if (!nomeFinal) return;
     const bancoKey = bancoFiltro || (banco ? banco.key : detectarBanco(nomeFinal)?.key) || null;
     setBusy(true);
-    await addDoc(collection(db, "households", householdId, "dividas"), {
+    const ok = await executarGravacao(() => addDoc(collection(db, "households", householdId, "dividas"), {
       tipo: "cartao",
       nome: nomeFinal,
       banco: bancoKey,
@@ -93,7 +102,9 @@ export default function CardsSection({ householdId, user, cards, entries, select
       createdAt: Date.now(),
       addedBy: user.uid,
       authorName: user.displayName,
-    });
+    }), "Não foi possível criar o cartão. Ele não foi salvo.");
+    setBusy(false);
+    if (!ok) return;
     setNome("");
     setBancoTexto("");
     setBanco(null);
@@ -102,22 +113,27 @@ export default function CardsSection({ householdId, user, cards, entries, select
     setVencimento("");
     setCompartilhado(false);
     setShowForm(false);
-    setBusy(false);
   }
 
   async function handleDeleteCard(card) {
-    const ok = window.confirm(
-      `Excluir o cartão "${card.nome}"?\n\nOs lançamentos que você fez nele continuam no extrato, só deixam de ficar ligados a este cartão.`
-    );
+    if (somenteLeitura) return;
+    const ok = await confirmar({ titulo: "Excluir cartão", mensagem: `Você está excluindo o cartão "${card.nome}". Os lançamentos que você fez nele continuam no extrato, só deixam de ficar ligados a este cartão. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
-    await deleteDoc(doc(db, "households", householdId, "dividas", card.id));
-    setOpenId(null);
+    const gravou = await executarGravacao(
+      () => deleteDoc(doc(db, "households", householdId, "dividas", card.id)),
+      "Não foi possível excluir o cartão. Ele continua no caderno."
+    );
+    if (gravou) setOpenId(null);
   }
 
   async function handleDeleteLegado(item) {
-    const ok = window.confirm(`Excluir "${item.desc}" da lista de contas a quitar?`);
+    if (somenteLeitura) return;
+    const ok = await confirmar({ titulo: "Excluir conta a quitar", mensagem: `Você está excluindo "${item.desc}" da lista de contas a quitar. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
     if (!ok) return;
-    await deleteDoc(doc(db, "households", householdId, "dividas", item.id));
+    await executarGravacao(
+      () => deleteDoc(doc(db, "households", householdId, "dividas", item.id)),
+      "Não foi possível excluir a conta a quitar. Ela continua na lista."
+    );
   }
 
   const [faturaPagar, setFaturaPagar] = useState(null); // { card, abertas, total }
@@ -130,14 +146,18 @@ export default function CardsSection({ householdId, user, cards, entries, select
   }
 
   async function confirmarFatura(conta) {
+    if (somenteLeitura) return;
     setBusy(true);
-    await Promise.all(
-      faturaPagar.abertas.map((c) =>
-        updateDoc(doc(db, "households", householdId, "lancamentos", c.id), { status: "pago", pagoEm: hojePago(), pagoEmTs: Date.now(), pagoDe: conta || deleteField() })
-      )
+    const ok = await executarGravacao(
+      () => Promise.all(
+        faturaPagar.abertas.map((c) =>
+          updateDoc(doc(db, "households", householdId, "lancamentos", c.id), { status: "pago", pagoEm: hojePago(), pagoEmTs: Date.now(), pagoDe: conta || deleteField() })
+        )
+      ),
+      "Não foi possível concluir o pagamento da fatura. Confira as compras antes de tentar de novo."
     );
     setBusy(false);
-    setFaturaPagar(null);
+    if (ok) setFaturaPagar(null);
   }
 
   return (
@@ -159,6 +179,8 @@ export default function CardsSection({ householdId, user, cards, entries, select
           <div className="cdc-section-sub">Clique num cartão para ver a fatura do mês</div>
         </div>
         <button
+          disabled={somenteLeitura}
+          title={somenteLeitura ? "Modo só leitura" : undefined}
           onClick={() => setShowForm((s) => !s)}
           className="cdc-btn"
           style={{ display: "flex", alignItems: "center", gap: 4, border: "none", background: "none", color: "var(--ink)", cursor: "pointer", fontSize: 12, fontWeight: 600 }}
@@ -169,6 +191,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
       {showForm && (
         <form onSubmit={handleCreate} style={{ border: "1px dashed var(--line)", padding: 14, marginBottom: 14, background: "rgba(255,255,255,0.5)" }}>
+          <AvisoSomenteLeitura visivel={avisoLeitura} />
           {!bancoFiltro && (
             <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
               {banco && <BancoLogo banco={banco.key} nome={banco.nome} size={34} />}
@@ -311,7 +334,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
                 {!faturaPaga && (
                   <button
                     onClick={() => handlePagarFatura(card, compras)}
-                    disabled={busy}
+                    disabled={busy || somenteLeitura}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--income)", color: "#fff", padding: "7px 13px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
                   >
@@ -358,6 +381,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
                 <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
                   <button
+                    disabled={somenteLeitura}
                     onClick={() => abrirEdicao(card)}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--ink)", padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
@@ -365,6 +389,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
                     <Pencil size={14} /> Editar cartão
                   </button>
                   <button
+                    disabled={somenteLeitura}
                     onClick={() => handleDeleteCard(card)}
                     className="cdc-btn"
                     style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid var(--line)", background: "#fff", color: "var(--expense)", padding: "8px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}
@@ -375,6 +400,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
                 {editandoId === card.id && editForm && (
                   <form onSubmit={(e) => salvarEdicao(e, card)} style={{ marginTop: 12, paddingTop: 12, borderTop: "1px dotted var(--line)" }}>
+                    <AvisoSomenteLeitura visivel={avisoLeitura} />
                     <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", color: "var(--ink-soft)", marginBottom: 10 }}>
                       EDITANDO O CARTÃO
                     </div>
@@ -465,6 +491,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
                   </div>
                 </div>
                 <button
+                  disabled={somenteLeitura}
                   onClick={() => handleDeleteLegado(item)}
                   aria-label="Excluir"
                   className="cdc-btn"
@@ -477,6 +504,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
           })}
         </div>
       )}
+      {elementoConfirmacao}
     </div>
   );
 }

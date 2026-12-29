@@ -3,6 +3,8 @@ import { Plus, Trash2, Save } from "lucide-react";
 import { monthLabel, formatBRL } from "../lib/theme";
 import { somarMeses } from "../lib/fatura";
 import { parseValorBR } from "../lib/quickParse";
+import { useConfirmacao } from "./ConfirmDialog";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 const rotulo = { fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 };
 const novoId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -10,6 +12,8 @@ const paraCampo = (v) => (v === undefined || v === null || v === "" ? "" : Strin
 
 // Formulário de adiantamento e descontos fixos de uma entrada fixa de salário.
 export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCancel }) {
+  const somenteLeitura = useSomenteLeitura();
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
   const a = config?.adiantamento || {};
   const [temAdiant, setTemAdiant] = useState(Boolean(a.ativo));
   const [dia, setDia] = useState(a.dia || 20);
@@ -21,7 +25,9 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
   );
   const [pulados, setPulados] = useState(config?.pulados || []);
   const [salvando, setSalvando] = useState(false);
+  const [erroSalvar, setErroSalvar] = useState(null);
   const [erro, setErro] = useState("");
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
 
   const valorNum = tipo === "pct" ? parseFloat(String(valor).replace(",", ".")) || 0 : parseValorBR(valor) || 0;
   const previa = tipo === "pct" ? Math.round(bruto * valorNum) / 100 : valorNum;
@@ -31,7 +37,8 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
   }
 
   async function salvar(ev) {
-    ev.preventDefault();
+    if (barrarEnvioSomenteLeitura(ev, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     setErro("");
     if (temAdiant) {
       const d = parseInt(dia, 10);
@@ -57,12 +64,16 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
       pulados: temAdiant ? pulados : [],
     };
     setSalvando(true);
-    await onSave(cfg);
+    setErroSalvar(null);
+    const ok = await onSave(cfg);
     setSalvando(false);
+    if (!ok) setErroSalvar("Não foi possível salvar a configuração do salário. Confira o caderno antes de tentar de novo.");
   }
 
   return (
     <form onSubmit={salvar} style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+      <AvisoSomenteLeitura visivel={avisoLeitura} />
+      {erroSalvar && <div role="alert" style={{ fontSize: 12, color: "var(--expense)", marginTop: 8, lineHeight: 1.5 }}>{erroSalvar}</div>}
       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
         <input type="checkbox" checked={temAdiant} onChange={(e) => setTemAdiant(e.target.checked)} />
         Tem adiantamento
@@ -134,7 +145,7 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
             <div style={{ display: "flex", gap: 8 }}>
               <input className="cdc-field" type="text" placeholder="Nome (ex.: Notebook)" value={d.nome || ""} onChange={(e) => mudarDesconto(d.id, "nome", e.target.value)} style={{ flex: 2 }} />
               <input className="cdc-field mono" type="text" inputMode="decimal" placeholder="Valor" value={d.valor} onChange={(e) => mudarDesconto(d.id, "valor", e.target.value)} style={{ flex: 1 }} />
-              <button type="button" onClick={() => setDescontos((l) => l.filter((x) => x.id !== d.id))} aria-label="Tirar desconto" style={{ border: "none", background: "none", color: "var(--expense)", cursor: "pointer" }}>
+              <button type="button" onClick={async () => { const ok = await confirmar({ titulo: "Tirar desconto fixo", mensagem: `Você está tirando o desconto "${d.nome || "sem nome"}" da configuração do salário. Ao salvar, ele deixa de ser descontado nos meses configurados.`, textoConfirmar: "Tirar desconto", perigo: true }); if (ok) setDescontos((l) => l.filter((x) => x.id !== d.id)); }} aria-label="Tirar desconto" style={{ border: "none", background: "none", color: "var(--expense)", cursor: "pointer" }}>
                 <Trash2 size={15} />
               </button>
             </div>
@@ -173,6 +184,7 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
           Cancelar
         </button>
       </div>
+      {elementoConfirmacao}
     </form>
   );
 }

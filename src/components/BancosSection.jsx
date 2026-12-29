@@ -8,6 +8,9 @@ import CategoryIcon from "../lib/categoryIcons";
 import CardsSection, { faturaDoLancamento } from "./CardsSection";
 import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { parseValorBR } from "../lib/quickParse";
+import { useConfirmacao } from "./ConfirmDialog";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
+import { useAvisosGravacao } from "./AvisosGravacao";
 
 function hojeISO() {
   const d = new Date();
@@ -19,6 +22,8 @@ const pend = (e) => (e.status || "pago") === "pendente";
 // Visão das contas no estilo Open Finance: todos os bancos juntos, e cada
 // banco com os próprios cartões, empréstimos, cofrinhos e movimentos.
 export default function BancosSection({ householdId, user, debts, entries, selectedMonth, onSelectEntry, categories, addCategory }) {
+  const somenteLeitura = useSomenteLeitura();
+  const { executarGravacao } = useAvisosGravacao();
   const [aberto, setAberto] = useState(() => localStorage.getItem("cdc-banco") || null);
   const [novoBanco, setNovoBanco] = useState(false);
   const [bancoTexto, setBancoTexto] = useState("");
@@ -33,15 +38,17 @@ export default function BancosSection({ householdId, user, debts, entries, selec
   }
 
   async function adicionarBanco(b) {
+    if (somenteLeitura) return;
     if (!bancos.some((x) => x.key === b.key)) {
-      await addDoc(collection(db, "households", householdId, "dividas"), {
+      const ok = await executarGravacao(() => addDoc(collection(db, "households", householdId, "dividas"), {
         tipo: "banco",
         banco: b.key,
         nome: b.nome,
         createdAt: Date.now(),
         addedBy: user.uid,
         authorName: user.displayName,
-      });
+      }), "Não foi possível adicionar o banco. Ele não foi salvo.");
+      if (!ok) return;
     }
     setNovoBanco(false);
     setBancoTexto("");
@@ -107,7 +114,7 @@ export default function BancosSection({ householdId, user, debts, entries, selec
           <h2 className="cdc-section-title">Minhas contas</h2>
           <div className="cdc-section-sub">Todos os seus bancos num lugar só. Clique num banco para ver só ele.</div>
         </div>
-        <button className="cdc-btn-primary" onClick={() => setNovoBanco((v) => !v)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <button className="cdc-btn-primary" disabled={somenteLeitura} title={somenteLeitura ? "Modo só leitura" : undefined} onClick={() => setNovoBanco((v) => !v)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <Plus size={15} /> Adicionar banco
         </button>
       </div>
@@ -225,12 +232,16 @@ const btnLink = { display: "flex", alignItems: "center", gap: 4, border: "none",
 const formBox = { border: "1px dashed var(--line)", borderRadius: 12, padding: 14, marginBottom: 12, background: "rgba(255,255,255,0.6)" };
 
 function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debts, entries, selectedMonth, onSelectEntry, categories, addCategory }) {
+  const somenteLeitura = useSomenteLeitura();
+  const { executarGravacao } = useAvisosGravacao();
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
   const [formEmp, setFormEmp] = useState(null);
   const [formCof, setFormCof] = useState(null);
   const [empAberto, setEmpAberto] = useState(null);
   const [saldoEdit, setSaldoEdit] = useState(null); // { id, valor }
   const [movCof, setMovCof] = useState(null); // { id, tipo: "guardar" | "resgatar", valor }
   const [busy, setBusy] = useState(false);
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
 
   const col = (nome) => collection(db, "households", householdId, nome);
   const autor = { addedBy: user.uid, authorName: user.displayName, authorPhoto: user.photoURL };
@@ -238,17 +249,20 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   async function categoriaQue(regex, padrao) {
     const achou = categories.find((c) => regex.test(norm(c)));
     if (achou) return achou;
-    await addCategory(padrao);
+    const resultado = await addCategory(padrao);
+    if (!resultado?.ok) throw new Error(resultado?.message || "Não foi possível salvar a categoria.");
     return padrao;
   }
 
   async function criarEmprestimo(e) {
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseValorBR(formEmp.valor);
     const n = Math.max(1, Math.min(120, parseInt(formEmp.parcelas, 10) || 0));
     const pagas = Math.max(0, Math.min(n, parseInt(formEmp.pagas, 10) || 0));
     if (!valor || !n || !formEmp.data) return;
     setBusy(true);
+    const ok = await executarGravacao(async () => {
     const nome = formEmp.nome.trim() || `Empréstimo ${banco.nome}`;
     const categoria = await categoriaQue(/emprest|financ|divida/, "Empréstimo");
     const ref = await addDoc(col("dividas"), {
@@ -280,30 +294,40 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         })
       )
     );
+    }, "Não foi possível concluir o cadastro do empréstimo. Confira as contas antes de tentar de novo, para não duplicar.");
     setBusy(false);
-    setFormEmp(null);
+    if (ok) setFormEmp(null);
   }
 
   async function salvarSaldo(e, emp) {
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseValorBR(saldoEdit.valor);
     setBusy(true);
-    await updateDoc(doc(db, "households", householdId, "dividas", emp.id), { saldoDevedor: valor > 0 ? valor : 0 });
+    const ok = await executarGravacao(
+      () => updateDoc(doc(db, "households", householdId, "dividas", emp.id), { saldoDevedor: valor > 0 ? valor : 0 }),
+      "Não foi possível salvar o saldo devedor. O valor anterior continua valendo."
+    );
     setBusy(false);
-    setSaldoEdit(null);
+    if (ok) setSaldoEdit(null);
   }
 
   async function excluirEmprestimo(emp) {
+    if (somenteLeitura) return;
     const abertas = entries.filter((e) => e.emprestimoId === emp.id && pend(e));
-    if (!window.confirm(`Excluir "${emp.nome}"?\n\nAs ${abertas.length} parcelas a pagar saem do caderno. As que já foram pagas ficam no histórico.`)) return;
-    await Promise.all(abertas.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id))));
-    await deleteDoc(doc(db, "households", householdId, "dividas", emp.id));
+    const ok = await confirmar({ titulo: "Excluir empréstimo", mensagem: `Você está excluindo "${emp.nome}". As ${abertas.length} parcelas a pagar saem do caderno. As que já foram pagas ficam no histórico. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
+    if (!ok) return;
+    await executarGravacao(async () => {
+      await Promise.all(abertas.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id))));
+      await deleteDoc(doc(db, "households", householdId, "dividas", emp.id));
+    }, "Não foi possível concluir a exclusão do empréstimo. Confira o caderno antes de tentar de novo.");
   }
 
   async function criarCofrinho(e) {
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     setBusy(true);
-    await addDoc(col("dividas"), {
+    const ok = await executarGravacao(() => addDoc(col("dividas"), {
       tipo: "cofrinho",
       banco: banco.key,
       nome: formCof.nome.trim() || "Cofrinho",
@@ -311,16 +335,18 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       saldoInicial: parseValorBR(formCof.saldo) || 0,
       createdAt: Date.now(),
       ...autor,
-    });
+    }), "Não foi possível criar o cofrinho. Ele não foi salvo.");
     setBusy(false);
-    setFormCof(null);
+    if (ok) setFormCof(null);
   }
 
   async function moverCofrinho(e, cof) {
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseValorBR(movCof.valor);
     if (!valor) return;
     setBusy(true);
+    const ok = await executarGravacao(async () => {
     const categoria = await categoriaQue(/reserva|invest|poupan|guardad/, "Reserva");
     const guardar = movCof.tipo === "guardar";
     await addDoc(col("lancamentos"), {
@@ -336,24 +362,35 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       banco: banco.key,
       ...autor,
     });
+    }, "Não foi possível concluir o movimento do cofrinho. Confira o extrato antes de tentar de novo, para não duplicar.");
     setBusy(false);
-    setMovCof(null);
+    if (ok) setMovCof(null);
   }
 
   async function excluirCofrinho(cof) {
-    if (!window.confirm(`Excluir o cofrinho "${cof.nome}"?\n\nO que você guardou e resgatou continua no extrato.`)) return;
-    await deleteDoc(doc(db, "households", householdId, "dividas", cof.id));
+    if (somenteLeitura) return;
+    const ok = await confirmar({ titulo: "Excluir cofrinho", mensagem: `Você está excluindo o cofrinho "${cof.nome}". O que você guardou e resgatou continua no extrato. Não dá para desfazer.`, textoConfirmar: "Excluir", perigo: true });
+    if (!ok) return;
+    await executarGravacao(
+      () => deleteDoc(doc(db, "households", householdId, "dividas", cof.id)),
+      "Não foi possível excluir o cofrinho. Ele continua no caderno."
+    );
   }
 
   async function removerBanco() {
+    if (somenteLeitura) return;
     if (r.cards.length || r.emprestimos.length || r.cofrinhos.length) {
       window.alert("Este banco ainda tem cartões, empréstimos ou cofrinhos. Exclua esses itens primeiro.");
       return;
     }
     const docs = debts.filter((d) => d.tipo === "banco" && d.banco === banco.key);
-    if (!window.confirm(`Remover ${banco.nome} das suas contas?\n\nOs lançamentos continuam no extrato.`)) return;
-    await Promise.all(docs.map((d) => deleteDoc(doc(db, "households", householdId, "dividas", d.id))));
-    voltar();
+    const ok = await confirmar({ titulo: "Remover conta", mensagem: `Você está removendo ${banco.nome} das suas contas. Os lançamentos continuam no extrato.`, textoConfirmar: "Remover", perigo: true });
+    if (!ok) return;
+    const gravou = await executarGravacao(
+      () => Promise.all(docs.map((d) => deleteDoc(doc(db, "households", householdId, "dividas", d.id)))),
+      "Não foi possível remover a conta. Confira a lista de contas antes de tentar de novo."
+    );
+    if (gravou) voltar();
   }
 
   const movimentos = r.movimentos.slice().sort((a, b) => b.date.localeCompare(a.date));
@@ -407,13 +444,14 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         titulo="Empréstimos"
         sub="As parcelas entram como contas a pagar, uma em cada mês"
         acao={
-          <button style={btnLink} onClick={() => setFormEmp(formEmp ? null : { nome: "", valor: "", parcelas: "", pagas: "", data: hojeISO(), saldo: "" })}>
+          <button disabled={somenteLeitura} style={btnLink} onClick={() => setFormEmp(formEmp ? null : { nome: "", valor: "", parcelas: "", pagas: "", data: hojeISO(), saldo: "" })}>
             <Plus size={14} /> Novo empréstimo
           </button>
         }
       >
         {formEmp && (
           <form onSubmit={criarEmprestimo} style={formBox}>
+            <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
               <Campo label="Nome">
                 <input className="cdc-input" value={formEmp.nome} placeholder={`Empréstimo ${banco.nome}`} onChange={(e) => setFormEmp({ ...formEmp, nome: e.target.value })} />
@@ -481,10 +519,11 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                 <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px dotted var(--line)" }}>
                   {saldoEdit && saldoEdit.id === emp.id ? (
                     <form onSubmit={(e) => salvarSaldo(e, emp)} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+                      <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
                       <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>Saldo devedor</span>
                       <input className="cdc-input mono" autoFocus inputMode="decimal" placeholder="principal restante" value={saldoEdit.valor} onChange={(e) => setSaldoEdit({ ...saldoEdit, valor: e.target.value })} style={{ flex: "1 1 120px" }} />
                       <button type="submit" disabled={busy} className="cdc-btn-primary" style={{ padding: "8px 12px" }}>Salvar</button>
-                      <button type="button" onClick={() => setSaldoEdit(null)} className="cdc-btn-ghost">Cancelar</button>
+                      <button type="button" disabled={somenteLeitura} onClick={() => setSaldoEdit(null)} className="cdc-btn-ghost">Cancelar</button>
                     </form>
                   ) : (
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 10 }}>
@@ -492,7 +531,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                         Saldo devedor (principal restante){" "}
                         <strong className="mono" style={{ color: "var(--ink)" }}>{Number(emp.saldoDevedor) > 0 ? formatBRL(emp.saldoDevedor) : "não informado"}</strong>
                       </span>
-                      <button type="button" onClick={() => setSaldoEdit({ id: emp.id, valor: Number(emp.saldoDevedor) > 0 ? String(emp.saldoDevedor).replace(".", ",") : "" })} style={{ ...btnLink, fontSize: 11 }}>
+                      <button type="button" disabled={somenteLeitura} onClick={() => setSaldoEdit({ id: emp.id, valor: Number(emp.saldoDevedor) > 0 ? String(emp.saldoDevedor).replace(".", ",") : "" })} style={{ ...btnLink, fontSize: 11 }}>
                         <Pencil size={12} /> {Number(emp.saldoDevedor) > 0 ? "Atualizar" : "Informar"}
                       </button>
                     </div>
@@ -500,7 +539,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                   {parcelas.map((p) => (
                     <Movimento key={p.id} e={p} onClick={() => onSelectEntry(p)} />
                   ))}
-                  <button onClick={() => excluirEmprestimo(emp)} className="cdc-btn-ghost" style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6, color: "var(--expense)" }}>
+                  <button disabled={somenteLeitura} onClick={() => excluirEmprestimo(emp)} className="cdc-btn-ghost" style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6, color: "var(--expense)" }}>
                     <Trash2 size={14} /> Excluir empréstimo
                   </button>
                 </div>
@@ -515,13 +554,14 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         titulo="Cofrinhos"
         sub="Dinheiro guardado neste banco"
         acao={
-          <button style={btnLink} onClick={() => setFormCof(formCof ? null : { nome: "", meta: "", saldo: "" })}>
+          <button disabled={somenteLeitura} style={btnLink} onClick={() => setFormCof(formCof ? null : { nome: "", meta: "", saldo: "" })}>
             <Plus size={14} /> Novo cofrinho
           </button>
         }
       >
         {formCof && (
           <form onSubmit={criarCofrinho} style={formBox}>
+            <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
               <Campo label="Nome">
                 <input className="cdc-input" value={formCof.nome} placeholder="Viagem, reserva de emergência..." onChange={(e) => setFormCof({ ...formCof, nome: e.target.value })} />
@@ -555,7 +595,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                     </span>
                     <div style={{ fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cof.nome}</div>
                   </div>
-                  <button onClick={() => excluirCofrinho(cof)} aria-label="Excluir cofrinho" style={{ border: "none", background: "none", cursor: "pointer", color: "var(--ink-faint)", display: "flex" }}>
+                  <button disabled={somenteLeitura} onClick={() => excluirCofrinho(cof)} aria-label="Excluir cofrinho" style={{ border: "none", background: "none", cursor: "pointer", color: "var(--ink-faint)", display: "flex" }}>
                     <Trash2 size={14} />
                   </button>
                 </div>
@@ -572,13 +612,14 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                 )}
                 {mov ? (
                   <form onSubmit={(e) => moverCofrinho(e, cof)} style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                    <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
                     <input className="cdc-input mono" autoFocus inputMode="decimal" placeholder={mov.tipo === "guardar" ? "Quanto guardar" : "Quanto resgatar"} value={mov.valor} onChange={(e) => setMovCof({ ...mov, valor: e.target.value })} />
                     <button type="submit" disabled={busy} className="cdc-btn-primary" style={{ padding: "8px 12px" }}>OK</button>
                   </form>
                 ) : (
                   <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
-                    <button className="cdc-btn-ghost" style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "guardar", valor: "" })}>Guardar</button>
-                    <button className="cdc-btn-ghost" style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "resgatar", valor: "" })} disabled={saldo <= 0}>Resgatar</button>
+                    <button className="cdc-btn-ghost" disabled={somenteLeitura} style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "guardar", valor: "" })}>Guardar</button>
+                    <button className="cdc-btn-ghost" style={{ flex: 1 }} onClick={() => setMovCof({ id: cof.id, tipo: "resgatar", valor: "" })} disabled={somenteLeitura || saldo <= 0}>Resgatar</button>
                   </div>
                 )}
               </div>
@@ -599,9 +640,10 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
         )}
       </Secao>
 
-      <button onClick={removerBanco} style={{ ...btnLink, color: "var(--ink-faint)" }}>
+      <button disabled={somenteLeitura} onClick={removerBanco} style={{ ...btnLink, color: "var(--ink-faint)" }}>
         <Trash2 size={13} /> Remover {banco.nome} das contas
       </button>
+      {elementoConfirmacao}
     </div>
   );
 }

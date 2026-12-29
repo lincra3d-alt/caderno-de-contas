@@ -13,27 +13,303 @@ service cloud.firestore {
       return request.auth.uid;
     }
 
+    function isAdmin() {
+      return signedIn()
+             && request.auth.token.email == 'moneyday3d@gmail.com'
+             && request.auth.token.email_verified == true;
+    }
+
+    function assinatura() {
+      return get(/databases/$(database)/documents/assinantes/$(uid())).data;
+    }
+
+    // Acesso válido para gravar: administrador, teste vigente ou
+    // acesso liberado vigente. Nesta versão simples, cada pessoa
+    // precisa da própria assinatura, inclusive quem foi convidado
+    // para um caderno compartilhado.
+    function acessoLiberado() {
+      return isAdmin() || (
+        signedIn()
+        && exists(/databases/$(database)/documents/assinantes/$(uid()))
+        && assinatura().bloqueado == false
+        && (
+          (assinatura().testeAte is timestamp && assinatura().testeAte > request.time)
+          || (assinatura().pagoAte is timestamp && assinatura().pagoAte > request.time)
+        )
+      );
+    }
+
+    // Leitura no modo só leitura: quem venceu, sem estar bloqueado,
+    // continua vendo os próprios cadernos e dados, mas nenhuma
+    // gravação passa sem assinatura vigente. Conta bloqueada não lê.
+    function leituraLiberada() {
+      return isAdmin() || (
+        signedIn()
+        && exists(/databases/$(database)/documents/assinantes/$(uid()))
+        && assinatura().bloqueado == false
+      );
+    }
+
     function household(hid) {
       return get(/databases/$(database)/documents/households/$(hid)).data;
     }
 
     function isMember(hid) {
-      return signedIn() && uid() in household(hid).members;
+      return acessoLiberado() && uid() in household(hid).members;
+    }
+
+    function isMemberLeitura(hid) {
+      return leituraLiberada() && uid() in household(hid).members;
     }
 
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+// Resgate de código de liberação, na mesma transação que marca o
+    // código como usado e grava o histórico. A regra confere: código
+    // existia, estava livre e dentro da validade; depois da transação
+    // ele está marcado com o uid de quem resgatou; e o novo pagoAte
+    // (acesso total) não passa da base mais os dias do código, com 1h
+    // de folga para diferença de relógio. A base é a maior data entre
+    // agora, o pagoAte vigente e o fim do teste vigente.
+    // Trecho pago versus presente: trechoPagoAte é até quando o
+    // acesso é pago e conta na receita. O resgate soma no fim do
+    // acesso total e preserva o trecho pago, então quem tem plano
+    // pago em dia continua pagante e o código é presente depois do
+    // trecho pago. Sem trecho pago vigente, fica liberado por código,
+    // fora da receita. pagouDeVerdade ("já pagou alguma vez",
+    // desbloqueia o anual) é preservado. Cadastros antigos sem
+    // trechoPagoAte: vale a inferência anterior, acessoPago true (ou
+    // pagoAte sem ultimoCodigo) significa trecho pago até pagoAte.
+    function trechoPagoAtual() {
+      return ('trechoPagoAte' in resource.data)
+             ? resource.data.trechoPagoAte
+             : ((('acessoPago' in resource.data)
+                   ? resource.data.acessoPago == true
+                   : (resource.data.pagoAte is timestamp && !('ultimoCodigo' in resource.data)))
+                ? resource.data.pagoAte : null);
+    }
+
+    function resgateCodigoValido(userId) {
+      let codigoId = request.resource.data.get('ultimoCodigo', '');
+      let codigo = get(/databases/$(database)/documents/codigosLiberacao/$(codigoId)).data;
+      let codigoDepois = getAfter(/databases/$(database)/documents/codigosLiberacao/$(codigoId)).data;
+      let basePago = (resource.data.pagoAte is timestamp && resource.data.pagoAte > request.time)
+                 ? resource.data.pagoAte : request.time;
+      let base = (resource.data.testeAte is timestamp && resource.data.testeAte > basePago)
+                 ? resource.data.testeAte : basePago;
+      let jaPagou = ('pagouDeVerdade' in resource.data)
+                    ? resource.data.pagouDeVerdade == true
+                    : (resource.data.pagoAte is timestamp && !('ultimoCodigo' in resource.data));
+      let trecho = trechoPagoAtual();
+      let trechoVigente = trecho is timestamp && trecho > request.time;
+      return signedIn() && uid() == userId
+             && resource.data.bloqueado == false
+             && changed().hasOnly(['pagoAte', 'trechoPagoAte', 'plano', 'origemPresente', 'ultimoCodigo', 'pagouDeVerdade', 'acessoPago'])
+             && codigoId is string && codigoId.size() == 14
+             && codigo.usadoPor == null
+             && codigo.expiraEm is timestamp && codigo.expiraEm > request.time
+             && codigoDepois.usadoPor == uid()
+             && request.resource.data.pagoAte is timestamp
+             && request.resource.data.pagoAte > request.time
+             && request.resource.data.pagoAte <= base + duration.value(codigo.dias, 'd') + duration.value(1, 'h')
+             && request.resource.data.get('trechoPagoAte', null) == trecho
+             && request.resource.data.get('pagouDeVerdade', false) == jaPagou
+             && request.resource.data.get('acessoPago', false) == trechoVigente
+             && request.resource.data.get('origemPresente', null) == 'codigo'
+             && request.resource.data.plano == (trechoVigente
+                  ? (resource.data.plano in ['mensal', 'trimestral', 'semestral', 'anual'] ? resource.data.plano : 'mensal')
+                  : 'codigo');
+    }
+
+    // Assinatura de cada pessoa. Ela cria o próprio cadastro inicial com
+    // 7 dias de teste; só o administrador altera plano, pagoAte, bloqueio
+    // e o período de teste de uma conta específica (para testes na
+    // prévia), sem mudar o padrão de 7 dias dos cadastros novos.
+    match /assinantes/{userId} {
+      allow get: if isAdmin() || (signedIn() && uid() == userId);
+      allow list: if isAdmin();
+      allow create: if signedIn()
+                    && uid() == userId
+                    && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'trechoPagoAte', 'origemPresente', 'bloqueado', 'plano', 'pagouDeVerdade', 'acessoPago'])
+                    && request.resource.data.nome is string
+                    && request.resource.data.nome.size() <= 120
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.criadoEm == request.time
+                    && request.resource.data.testeAte is timestamp
+                    && request.resource.data.testeAte > request.time
+                    && request.resource.data.testeAte <= request.time + duration.value(7, 'd') + duration.value(1, 'h')
+                    && request.resource.data.pagoAte == null
+                    && request.resource.data.get('trechoPagoAte', null) == null
+                    && request.resource.data.get('origemPresente', null) == null
+                    && request.resource.data.get('pagouDeVerdade', false) == false
+                    && request.resource.data.get('acessoPago', false) == false
+                    && request.resource.data.bloqueado == false
+                    && ((isAdmin() && request.resource.data.plano == 'admin')
+                        || (!isAdmin() && request.resource.data.plano == 'teste'));
+      allow update: if (
+                      isAdmin()
+                      && request.resource.data.keys().hasOnly(['nome', 'email', 'criadoEm', 'testeAte', 'pagoAte', 'trechoPagoAte', 'origemPresente', 'bloqueado', 'plano', 'ultimoCodigo', 'pagouDeVerdade', 'acessoPago'])
+                      && request.resource.data.nome == resource.data.nome
+                      && request.resource.data.email == resource.data.email
+                      && request.resource.data.criadoEm == resource.data.criadoEm
+                      // testeAte igual ao que já era, ou edição de
+                      // teste pelo administrador: novo fim em até 90
+                      // dias a partir de agora (encerrar agora grava
+                      // um fim no passado recente e também passa),
+                      // nunca na conta administradora e nunca depois
+                      // de um acesso liberado vigente, para a edição
+                      // de teste não estender acesso pago, cortesia
+                      // ou código. As outras ações do painel, que não
+                      // mexem no teste, passam pela igualdade.
+                      && (request.resource.data.testeAte == resource.data.testeAte
+                          || (request.resource.data.testeAte is timestamp
+                              && request.resource.data.testeAte <= request.time + duration.value(90, 'd') + duration.value(1, 'h')
+                              && resource.data.plano != 'admin'
+                              && resource.data.email != 'moneyday3d@gmail.com'
+                              && (resource.data.pagoAte == null
+                                  || resource.data.pagoAte <= request.time
+                                  || request.resource.data.testeAte <= resource.data.pagoAte)))
+                      && request.resource.data.get('ultimoCodigo', '') == resource.data.get('ultimoCodigo', '')
+                      && (request.resource.data.pagoAte == null || request.resource.data.pagoAte is timestamp)
+                      && (request.resource.data.get('trechoPagoAte', null) == null || request.resource.data.trechoPagoAte is timestamp)
+                      && request.resource.data.get('origemPresente', null) in [null, 'cortesia', 'codigo']
+                      && request.resource.data.get('pagouDeVerdade', false) is bool
+                      && request.resource.data.get('acessoPago', false) is bool
+                      && request.resource.data.bloqueado is bool
+                      && request.resource.data.plano in ['teste', 'mensal', 'trimestral', 'semestral', 'anual', 'admin', 'codigo', 'cortesia']
+                      // Coerência: acesso atual pago só existe com
+                      // pagamento real por trás, plano pago e
+                      // trecho pago gravado. Presente depois do trecho
+                      // pago mantém plano pago e origemPresente
+                      // cortesia ou codigo. Sem trecho pago vigente, o
+                      // app grava acessoPago false. A regra não exige
+                      // trecho no futuro para não travar bloquear ou
+                      // desbloquear depois que o trecho já venceu.
+                      && (request.resource.data.get('acessoPago', false) == false
+                          || (request.resource.data.get('pagouDeVerdade', false) == true
+                              && request.resource.data.plano in ['mensal', 'trimestral', 'semestral', 'anual']
+                              && request.resource.data.get('trechoPagoAte', null) is timestamp))
+                    ) || resgateCodigoValido(userId);
+      allow delete: if isAdmin();
+    }
+
+
+    // Códigos de liberação de emergência. Só o administrador cria, lista
+    // e apaga. Quem está logado consegue ler um código específico (se
+    // souber o código) e resgatar, marcando usadoPor com o próprio uid
+    // na mesma transação que atualiza a própria assinatura.
+    match /codigosLiberacao/{codigo} {
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+                    && codigo.size() == 14
+                    && request.resource.data.keys().hasOnly(['dias', 'criadoEm', 'expiraEm', 'usadoPor', 'usadoEm'])
+                    && request.resource.data.dias is int
+                    && request.resource.data.dias >= 1 && request.resource.data.dias <= 3650
+                    && request.resource.data.criadoEm == request.time
+                    && request.resource.data.expiraEm is timestamp
+                    && request.resource.data.expiraEm > request.time
+                    && request.resource.data.expiraEm <= request.time + duration.value(90, 'd') + duration.value(1, 'h')
+                    && request.resource.data.usadoPor == null
+                    && request.resource.data.usadoEm == null;
+      allow update: if signedIn()
+                    && resource.data.usadoPor == null
+                    && resource.data.expiraEm is timestamp
+                    && resource.data.expiraEm > request.time
+                    && changed().hasOnly(['usadoPor', 'usadoEm'])
+                    && request.resource.data.usadoPor == uid()
+                    && request.resource.data.usadoEm == request.time
+                    && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.get('ultimoCodigo', '') == codigo;
+      allow delete: if isAdmin();
+    }
+
+    // PIN de 6 dígitos (hash SHA-256 com salt do uid, nunca texto puro).
+    // Só o dono lê, cria, troca e apaga o próprio PIN. Não exige
+    // assinatura liberada: o administrador cadastra antes de abrir o
+    // painel e quem está vencido continua dono do próprio PIN.
+    match /pins/{userId} {
+      allow get: if signedIn() && uid() == userId;
+      allow list: if false;
+      allow create, update: if signedIn() && uid() == userId
+                            && request.resource.data.keys().hasOnly(['hash', 'atualizadoEm'])
+                            && request.resource.data.hash is string
+                            && request.resource.data.hash.size() == 64
+                            && request.resource.data.atualizadoEm == request.time;
+      allow delete: if signedIn() && uid() == userId;
+    }
+
+    // Histórico de assinatura por pessoa, para auditoria: cadastro,
+    // pagamento, cortesia, código gerado e resgatado, bloqueio,
+    // desbloqueio, edição do período de teste e exclusão da assinatura. Coleção no topo, fora do
+    // documento do assinante, para sobreviver à exclusão dela. Só o
+    // administrador lê. Ninguém edita nem apaga pelo app, nem o
+    // administrador. Usuário comum só grava o próprio cadastro, com
+    // id único por nascimento de cadastro e amarrado ao assinante
+    // criado no mesmo lote, e o próprio resgate, amarrado ao código
+    // marcado como usado na mesma transação. O id único permite que,
+    // depois de uma exclusão feita pelo administrador, a pessoa entre
+    // de novo com teste e um evento novo, sem alterar o histórico
+    // antigo. Todo o resto é só do administrador.
+    function historicoValido(eventoId) {
+      let d = request.resource.data;
+      return signedIn()
+             && d.keys().hasOnly(['tipo', 'assinanteId', 'nome', 'email', 'autor', 'plano', 'dias', 'duracaoTexto', 'valorReferencia', 'codigo', 'acessoAte', 'trechoPagoAte', 'testeAte', 'testeAnteriorAte', 'criadoEm'])
+             && d.tipo in ['cadastro', 'pagamento', 'cortesia', 'codigo_gerado', 'codigo_resgatado', 'codigo_apagado', 'bloqueio', 'desbloqueio', 'assinatura_excluida', 'teste_editado']
+             && d.assinanteId is string && d.assinanteId.size() <= 128
+             && d.nome is string && d.nome.size() <= 120
+             && d.email is string && d.email.size() <= 160
+             && d.autor in ['administrador', 'pessoa', 'sistema']
+             && d.criadoEm == request.time
+             && (!('plano' in d) || d.plano in ['teste', 'mensal', 'trimestral', 'semestral', 'anual', 'admin', 'codigo', 'cortesia'])
+             && (!('dias' in d) || (d.dias is int && d.dias >= 1 && d.dias <= 3650))
+             && (!('duracaoTexto' in d) || (d.duracaoTexto is string && d.duracaoTexto.size() <= 60))
+             && (!('valorReferencia' in d) || (d.valorReferencia is number && d.valorReferencia > 0 && d.valorReferencia <= 10000))
+             && (!('codigo' in d) || (d.codigo is string && d.codigo.size() == 14))
+             && (!('acessoAte' in d) || d.acessoAte is timestamp)
+             && (!('trechoPagoAte' in d) || d.trechoPagoAte is timestamp)
+             && (!('testeAte' in d) || d.testeAte is timestamp)
+             && (!('testeAnteriorAte' in d) || d.testeAnteriorAte is timestamp)
+             && (
+               (isAdmin() && d.autor == 'administrador')
+               || (d.tipo == 'cadastro' && d.autor == 'sistema'
+                   && d.assinanteId == uid()
+                   && d.email == request.auth.token.email
+                   && d.dias == 7
+                   && d.plano == (isAdmin() ? 'admin' : 'teste')
+                   && (eventoId == 'cadastro-' + uid()
+                       || eventoId.matches('cadastro-' + uid() + '-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'))
+                   && !exists(/databases/$(database)/documents/assinantes/$(uid()))
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.nome == d.nome
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.email == request.auth.token.email
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.plano == d.plano
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.testeAte == d.acessoAte)
+               || (d.tipo == 'codigo_resgatado' && d.autor == 'pessoa'
+                   && d.assinanteId == uid()
+                   && 'codigo' in d
+                   && eventoId == 'resgate-' + d.codigo
+                   && getAfter(/databases/$(database)/documents/codigosLiberacao/$(d.codigo)).data.usadoPor == uid()
+                   && getAfter(/databases/$(database)/documents/assinantes/$(uid())).data.ultimoCodigo == d.codigo)
+             );
+    }
+
+    match /historicoAssinatura/{eventoId} {
+      allow get, list: if isAdmin();
+      allow create: if historicoValido(eventoId);
+      allow update, delete: if false;
+    }
+
     // Documento privado de cada pessoa (lista dos cadernos dela).
     match /users/{userId} {
-      allow read, write: if signedIn() && uid() == userId;
+      allow read: if leituraLiberada() && uid() == userId;
+      allow write: if acessoLiberado() && uid() == userId;
     }
 
     // Perfil que os outros membros enxergam: só nome e foto.
     match /perfis/{userId} {
-      allow read: if signedIn();
-      allow write: if signedIn() && uid() == userId
+      allow read: if leituraLiberada();
+      allow write: if acessoLiberado() && uid() == userId
                    && request.resource.data.keys().hasOnly(['name', 'photo'])
                    && request.resource.data.name is string && request.resource.data.name.size() <= 120
                    && request.resource.data.photo is string && request.resource.data.photo.size() <= 1000;
@@ -42,16 +318,16 @@ service cloud.firestore {
     // Convite para entrar num caderno. Só o dono cria, vale no máximo 8 dias.
     // Quem tem o código consegue ler aquele convite, mas ninguém lista todos.
     match /convites/{codigo} {
-      allow get: if signedIn();
+      allow get: if acessoLiberado();
       allow list: if false;
-      allow create: if signedIn()
+      allow create: if acessoLiberado()
                     && codigo.size() >= 8
                     && request.resource.data.criadoPor == uid()
                     && household(request.resource.data.householdId).ownerId == uid()
                     && request.resource.data.expiraEm is timestamp
                     && request.resource.data.expiraEm <= request.time + duration.value(8, 'd');
       allow update: if false;
-      allow delete: if signedIn() && resource.data.criadoPor == uid();
+      allow delete: if acessoLiberado() && resource.data.criadoPor == uid();
     }
 
     function conviteValido(hid, codigo) {
@@ -60,13 +336,13 @@ service cloud.firestore {
     }
 
     match /households/{hid} {
-      allow read: if signedIn() && uid() in resource.data.members;
+      allow read: if leituraLiberada() && uid() in resource.data.members;
 
-      allow create: if signedIn()
+      allow create: if acessoLiberado()
                     && request.resource.data.ownerId == uid()
                     && request.resource.data.members == [uid()];
 
-      allow update: if signedIn() && (
+      allow update: if acessoLiberado() && (
         // Dono: muda o que quiser, menos o dono, e não sai do próprio caderno.
         (uid() == resource.data.ownerId
           && request.resource.data.ownerId == resource.data.ownerId
@@ -89,27 +365,55 @@ service cloud.firestore {
           && conviteValido(hid, request.resource.data.convite))
       );
 
-      allow delete: if signedIn() && uid() == resource.data.ownerId;
+      allow delete: if acessoLiberado() && uid() == resource.data.ownerId;
 
       match /lancamentos/{docId} {
-        allow read, write: if isMember(hid);
+        allow read: if isMemberLeitura(hid);
+        allow write: if isMember(hid);
       }
 
       match /dividas/{debtId} {
-        allow read, write: if isMember(hid);
+        allow read: if isMemberLeitura(hid);
+        allow write: if isMember(hid);
       }
     }
 
-    // Link público de acompanhamento de parcelas. Qualquer um com o link lê;
-    // só quem criou o link altera. Links antigos, sem dono, ficam com quem
-    // atualizar primeiro.
+    // Link público de acompanhamento de parcelas. Quem tem o link lê,
+    // mas só enquanto ele não expira: o app grava expiresAt (180 dias
+    // após a última parcela, renovado ao compartilhar de novo ou mexer
+    // numa parcela) e a leitura é negada depois disso. Links antigos,
+    // sem expiresAt, continuam valendo até o dono compartilhar de novo
+    // ou mexer numa parcela, quando ganham expiração. Só quem criou o
+    // link altera; links antigos, sem dono, ficam com quem atualizar
+    // primeiro. Código de acesso não é viável aqui: a regra de leitura
+    // não recebe parâmetro, então qualquer trava seria só na tela, com
+    // os dados já baixados. A expiração é a proteção real neste desenho.
+    // Teto de 15 anos (5475 dias): o app aceita até 120 parcelas
+    // mensais (10 anos) e o link expira 180 dias após a última, então
+    // um teto de 10 anos recusava o compartilhamento acima de ~114
+    // parcelas. 15 anos cobre 120 parcelas + 180 dias com folga.
+    function shareExpiracaoValida() {
+      return !('expiresAt' in request.resource.data)
+             || request.resource.data.expiresAt == null
+             || (request.resource.data.expiresAt is timestamp
+                 && request.resource.data.expiresAt > request.time
+                 && request.resource.data.expiresAt <= request.time + duration.value(5475, 'd'));
+    }
     match /shares/{shareId} {
-      allow read: if true;
-      allow create: if signedIn() && request.resource.data.ownerId == uid();
-      allow update: if signedIn()
+      // get, não read: listar a coleção shares fica proibido, senão
+      // daria para enumerar os links de todo mundo com uma consulta.
+      allow list: if false;
+      allow get: if !('expiresAt' in resource.data)
+                  || resource.data.expiresAt == null
+                  || (resource.data.expiresAt is timestamp
+                      && resource.data.expiresAt > request.time);
+      allow create: if acessoLiberado() && request.resource.data.ownerId == uid()
+                    && shareExpiracaoValida();
+      allow update: if acessoLiberado()
                     && resource.data.get('ownerId', uid()) == uid()
-                    && request.resource.data.ownerId == uid();
-      allow delete: if signedIn() && resource.data.get('ownerId', '') == uid();
+                    && request.resource.data.ownerId == uid()
+                    && shareExpiracaoValida();
+      allow delete: if acessoLiberado() && resource.data.get('ownerId', '') == uid();
     }
   }
 }

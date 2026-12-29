@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Sun, Sunset, Moon, CalendarClock, AlertTriangle, CheckCircle2, ArrowUpRight, ArrowDownRight, ChevronRight, CreditCard, X } from "lucide-react";
 import { formatBRL, formatDateShort, monthLabel } from "../lib/theme";
 import { mesDoLancamento, vencimentoDoLancamento } from "../lib/fatura";
+import { useSomenteLeitura } from "./SomenteLeitura";
 
 function todayISO() {
   const now = new Date();
@@ -27,6 +28,7 @@ function greeting() {
 }
 
 export default function WelcomeHeader({ user, entries, cartoes = [], currentMonth, compact = false, onOpenEntry, onOpenFatura, onPagarFatura }) {
+  const somenteLeitura = useSomenteLeitura();
   const [listaAberta, setListaAberta] = useState(false);
   const [saudacao, GreetIcon] = greeting();
   const firstName = (user.displayName || "").trim().split(" ")[0] || "por aqui";
@@ -112,8 +114,10 @@ export default function WelcomeHeader({ user, entries, cartoes = [], currentMont
       {it.tipo === "fatura" && onPagarFatura && (
         <button
           type="button"
-          onClick={(ev) => { ev.stopPropagation(); onPagarFatura(it.cartao, it.mes); }}
-          style={{ border: "none", background: "var(--income)", color: "#fff", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer", flex: "0 0 auto" }}
+          disabled={somenteLeitura}
+          title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a pagar faturas" : undefined}
+          onClick={(ev) => { ev.stopPropagation(); if (!somenteLeitura) onPagarFatura(it.cartao, it.mes); }}
+          style={{ border: "none", background: "var(--income)", color: "#fff", borderRadius: 8, padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: somenteLeitura ? "not-allowed" : "pointer", opacity: somenteLeitura ? 0.55 : 1, flex: "0 0 auto" }}
         >
           Pagar
         </button>
@@ -138,7 +142,7 @@ export default function WelcomeHeader({ user, entries, cartoes = [], currentMont
         <div className="cdc-dialog-head">
           <div>
             <div style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em" }}>Contas vencidas e a vencer</div>
-            <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 2 }}>Clique numa conta para ver os detalhes ou marcar como paga</div>
+            <div style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 2 }}>{somenteLeitura ? "Modo só leitura: clique numa conta para ver os detalhes. Para marcar como paga, escolha um plano ou resgate um código." : "Clique numa conta para ver os detalhes ou marcar como paga"}</div>
           </div>
           <button className="cdc-icon-btn" onClick={() => setListaAberta(false)} aria-label="Fechar">
             <X size={18} />

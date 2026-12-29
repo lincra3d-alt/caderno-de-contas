@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2, LayoutDashboard, PlusCircle, CreditCard, ListChecks, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Menu, Wallet, Clock, Tag, CalendarDays, CheckCircle, Lock, Upload, Landmark } from "lucide-react";
 import { db, watchAuthState, signInWithGoogle } from "./firebase";
-import { useHousehold } from "./hooks/useHousehold";
+import { decidirTelaCadernos, useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import BancosSection from "./components/BancosSection";
 import { bancosEmUso, bancoDoLancamento, bancoDoCartao, infoBanco } from "./lib/bancos";
+import { expiracaoShare } from "./lib/shareLink";
 import { faturaMesDaCompra, faturaPrevista, somarMeses, mesDoLancamento, diferencaMeses, mesDeHoje, vencimentoDaFatura } from "./lib/fatura";
 import BancoLogo from "./components/BancoLogo";
 import CompareView from "./components/CompareView";
@@ -27,6 +28,15 @@ import { dataPelaRegra, textoRegra } from "./lib/diasUteis";
 import { saldosDasContas, hojeISO } from "./lib/saldoContas";
 import { planejarSalario, planoVazio, configDoGrupo, configAtiva, r2 } from "./lib/salario";
 import LandingPage from "./components/LandingPage";
+import AdminAssinantes from "./components/AdminAssinantes";
+import AssinaturaVencida from "./components/AssinaturaVencida";
+import { useAssinatura } from "./hooks/useAssinatura";
+import { usePin } from "./hooks/usePin";
+import PinGate, { PinBanner } from "./components/PinGate";
+import AssinaturaBanner from "./components/AssinaturaBanner";
+import { AvisoSomenteLeitura, ProvedorSomenteLeitura, barrarEnvioSomenteLeitura } from "./components/SomenteLeitura";
+import { ProvedorAvisosGravacao, useAvisosGravacao } from "./components/AvisosGravacao";
+import { useConfirmacao } from "./components/ConfirmDialog";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
 import { theme, cardShadow, globalStyle, formatBRL, formatDateShort, monthKey, monthLabel, monthLabelLong, addMonths } from "./lib/theme";
@@ -170,11 +180,16 @@ function CategoryBreakdown({ entries }) {
   );
 }
 
-function Ledger({ user, householdId, households, sharedHouseholds, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, criarConvite, cancelarConvite, deleteHousehold, leaveHousehold, removeMember, categories, addCategory, regras = {}, saveRule }) {
+function Ledger({ user, householdId, households, sharedHouseholds, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, criarConvite, cancelarConvite, deleteHousehold, leaveHousehold, removeMember, categories, addCategory, regras = {}, saveRule, assinatura, temPin, onPinMudou, householdError, onRecarregarCadernos }) {
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [saveError, setSaveError] = useState(false);
+  // Erros de leitura das listas. Eles são separados do erro de
+  // gravação: uma lista atualizada limpa só o erro de carregamento
+  // daquela lista, nunca o aviso de que uma gravação foi recusada.
+  const [erroCarregamentoLancamentos, setErroCarregamentoLancamentos] = useState(false);
+  const [erroCarregamentoDividas, setErroCarregamentoDividas] = useState(false);
+  const { registrarErroGravacao, registrarSucessoGravacao } = useAvisosGravacao();
   const [viewMode, setViewMode] = useState("todos");
   const [selectedEntry, setSelectedEntry] = useState(null);
   const [selectedMonth, setSelectedMonth] = useState(() => mesDeHoje());
@@ -192,6 +207,19 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const [devoAberto, setDevoAberto] = useState(false);
   const [saldoAberto, setSaldoAberto] = useState(false);
   const [faturaPagar, setFaturaPagar] = useState(null); // { cartao, mes, abertas, total }
+  const [confirmar, elementoConfirmacao] = useConfirmacao();
+  // Modo só leitura no vencimento: vê tudo, não grava nada. O sinal
+  // desce para as telas filhas pelo ProvedorSomenteLeitura e fecha os
+  // handlers daqui; a trava no banco fica nas regras completas.
+  const somenteLeituraAssinatura = Boolean(assinatura?.somenteLeitura);
+  // Trava extra do caderno compartilhado: se o principal ainda é de
+  // outra pessoa (vencido só com compartilhado, liberado com o app
+  // aberto e caderno próprio ainda sendo criado, ou falha nessa
+  // criação), nada grava nele. A gravação só volta quando um
+  // caderno próprio estiver ativo.
+  const ativoProprio = households.some((h) => h.id === householdId);
+  const somenteLeitura = somenteLeituraAssinatura || !ativoProprio;
+  const [avisoLeituraForm, setAvisoLeituraForm] = useState(false);
 
   function trocarAba(key) {
     setAba(key);
@@ -232,8 +260,29 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const cartoes = useMemo(() => debts.filter((d) => d.tipo === "cartao"), [debts]);
   const bancos = useMemo(() => bancosEmUso(debts, entries), [debts, entries]);
   const cofrinhos = useMemo(() => debts.filter((d) => d.tipo === "cofrinho"), [debts]);
-  const activeHousehold = households.find((h) => h.id === householdId);
+  const activeHousehold = [...households, ...sharedHouseholds].find((h) => h.id === householdId);
+  const meuHousehold = households.find((h) => h.id === householdId) || households[0] || null;
   const otherHouseholds = households.filter((h) => h.id !== householdId);
+
+  // Trocar de caderno não pode mostrar lançamento, dívida ou diálogo
+  // do caderno anterior como se fosse do novo. O texto do formulário
+  // de lançamento continua, porque ele ainda não foi gravado em
+  // lugar nenhum e a pessoa pode salvar no caderno certo depois.
+  const cadernoAnterior = useRef(householdId);
+  useEffect(() => {
+    if (cadernoAnterior.current === householdId) return;
+    cadernoAnterior.current = householdId;
+    setEntries([]);
+    setDebts([]);
+    setLoading(true);
+    setErroCarregamentoLancamentos(false);
+    setErroCarregamentoDividas(false);
+    setSelectedEntry(null);
+    setImportAberto(false);
+    setDevoAberto(false);
+    setSaldoAberto(false);
+    setFaturaPagar(null);
+  }, [householdId]);
 
   useEffect(() => {
     if (categories.length && !category) setCategory(categories[0]);
@@ -262,11 +311,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       q,
       (snapshot) => {
         setEntries(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setErroCarregamentoLancamentos(false);
         setLoading(false);
       },
       (err) => {
         console.error(err);
-        setSaveError(true);
+        setErroCarregamentoLancamentos(true);
         setLoading(false);
       }
     );
@@ -276,6 +326,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Grava um plano do salário (adiantamentos e líquidos) num lote só.
   // Adiantamento tem id fixo, então gravar duas vezes não duplica.
   async function aplicarPlanoSalario(plano) {
+    if (somenteLeitura) return;
     const col = collection(db, "households", householdId, "lancamentos");
     const ops = [
       ...plano.criar.map((c) => (lote) => lote.set(doc(col, c.id), c.dados)),
@@ -301,7 +352,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const sincronizandoSalario = useRef(false);
   const rodadasSalario = useRef([]);
   useEffect(() => {
-    if (!householdId || loading || sincronizandoSalario.current) return;
+    if (!householdId || loading || somenteLeitura || sincronizandoSalario.current) return;
     const grupos = {};
     entries.forEach((e) => {
       if (e.recurringGroupId && e.type === "receita") (grupos[e.recurringGroupId] ||= []).push(e);
@@ -331,7 +382,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         for (const p of planos) await aplicarPlanoSalario(p);
       } catch (err) {
         console.error(err);
-        setSaveError(true);
+        registrarErroGravacao();
       } finally {
         sincronizandoSalario.current = false;
       }
@@ -341,9 +392,17 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   useEffect(() => {
     if (!householdId) return;
     const q = query(collection(db, "households", householdId, "dividas"), orderBy("createdAt", "desc"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setDebts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        setDebts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setErroCarregamentoDividas(false);
+      },
+      (err) => {
+        console.error(err);
+        setErroCarregamentoDividas(true);
+      }
+    );
     return () => unsubscribe();
   }, [householdId]);
 
@@ -602,8 +661,14 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   );
 
   async function handleAddCategory() {
+    if (somenteLeitura) return;
     if (!newCategoryName.trim()) return;
-    await addCategory(newCategoryName);
+    const resultado = await addCategory(newCategoryName);
+    if (!resultado?.ok) {
+      registrarErroGravacao(resultado?.message);
+      return;
+    }
+    registrarSucessoGravacao();
     setCategory(newCategoryName.trim());
     setNewCategoryName("");
     setShowNewCategory(false);
@@ -635,15 +700,20 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     );
   }
 
-  function pedirRegra(descricao, categoria) {
+  async function pedirRegra(descricao, categoria) {
+    if (somenteLeitura) return;
     const chave = chaveRegra(descricao);
     if (!chave || !categoria || !saveRule || regras[chave] === categoria) return;
     const nome = descricao.replace(/\s*\(\d+\/\d+\)\s*$/, "");
-    if (window.confirm(`Usar sempre a categoria "${categoria}" quando aparecer "${nome}"?`)) saveRule(chave, categoria);
+    if (!window.confirm(`Usar sempre a categoria "${categoria}" quando aparecer "${nome}"?`)) return;
+    const resultado = await saveRule(chave, categoria);
+    if (resultado?.ok) registrarSucessoGravacao();
+    else registrarErroGravacao(resultado?.message);
   }
 
   // Pagar a fatura: todas as compras do cartão naquele mês ficam pagas de uma vez.
   async function pagarFatura(cartao, mes) {
+    if (somenteLeitura) return false;
     if (!householdId || !cartao) return false;
     const abertas = entries.filter(
       (e) => e.cardId === cartao.id && e.type === "despesa" && mesDoLancamento(e) === mes && (e.status || "pago") === "pendente"
@@ -657,7 +727,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Confirma o pagamento da fatura. A conta escolhida é de onde o dinheiro
   // saiu, e é ela que perde saldo.
   async function confirmarFatura(conta) {
-    if (!faturaPagar) return;
+    if (somenteLeitura) return false;
+    if (!faturaPagar) return false;
     try {
       await Promise.all(
         faturaPagar.abertas.map((e) =>
@@ -669,14 +740,18 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
       setFaturaPagar(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao("Não foi possível concluir o pagamento da fatura. Confira as compras antes de tentar de novo.");
+      return false;
     }
   }
 
   async function salvarLancamento(d) {
+    if (somenteLeitura) return false;
     const { desc: texto, value, type: tipo, category: categoria, date: data, repeticao: rep, numParcelas: nParc, jaPago: pago, cardId: cartaoId = "", banco: bancoConta = "", cofrinhoId = "", faturaMes: faturaManual = "", parcelaAtual: pAtual = 1, fimRecorrencia: fimRec = "", regraDia = null, targets = [householdId], extras = {} } = d;
     const noCartao = tipo === "despesa" && cartaoId && cartoes.some((c) => c.id === cartaoId);
     const status = tipo === "despesa" ? (pago && !noCartao ? "pago" : "pendente") : "pago";
@@ -774,16 +849,18 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           )
         );
       }
+      registrarSucessoGravacao();
       return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
       return false;
     }
   }
 
   async function handleAdd(e) {
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeituraForm(true))) return;
+    setAvisoLeituraForm(false);
     const value = parseValorBR(amount);
     if (!desc.trim() || !value || value <= 0 || !householdId) return;
     const dados = {
@@ -855,6 +932,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Cada pessoa da divisão vira uma entrada a receber, ligada à compra.
   async function salvarDivisao(d, pessoas, itensDivisao = []) {
+    if (somenteLeitura) return false;
     const noCartao = Boolean(d.cardId);
     try {
       await Promise.all(
@@ -884,9 +962,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao("A compra foi salva, mas a divisão não foi concluída. Confira as partes a receber no extrato antes de dividir de novo, para não duplicar.");
+      return false;
     }
   }
 
@@ -895,6 +976,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // nome da pessoa: quem continua é atualizado, quem entrou é criado e quem
   // saiu é apagado. Editar de novo nunca duplica o recebível.
   async function salvarDivisaoDetalhe(entry, divisao) {
+    if (somenteLeitura) return false;
     if (!householdId || entry.type !== "despesa") return false;
     const pessoas = pessoasValidas(divisao, entry.amount);
     const dosOutros = pessoas.reduce((s, p) => s + p.total, 0);
@@ -903,11 +985,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     const ligados = entries.filter((e) => e.divisaoId === entry.divisaoId && e.type === "receita");
     const mesmaPessoa = (a, b) => normalizar(a || "") === normalizar(b || "");
     const removidos = ligados.filter((l) => !pessoas.some((p) => mesmaPessoa(p.nome, l.devedor)));
-    if (
-      removidos.some((l) => (l.status || "pago") === "pago") &&
-      !window.confirm("Alguma parte que já foi recebida vai sair da divisão e ser apagada. Continuar?")
-    ) {
-      return false;
+    if (removidos.some((l) => (l.status || "pago") === "pago")) {
+      const ok = await confirmar({ titulo: "Apagar parte já recebida", mensagem: "Você está tirando da divisão uma parte que já foi recebida. Esse lançamento a receber vai ser apagado. Não dá para desfazer.", textoConfirmar: "Apagar", perigo: true });
+      if (!ok) return null;
     }
     const nomeDoDono = (item) => pessoas.find((p) => p.id === item.dono)?.nome || "";
     const itensDele = (p) =>
@@ -956,10 +1036,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       });
       removidos.forEach((l) => lote.delete(doc(col, l.id)));
       await lote.commit();
+      registrarSucessoGravacao();
       return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
       return false;
     }
   }
@@ -967,6 +1048,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Grava as linhas revisadas do extrato. Conta corrente entra paga; fatura de
   // cartão entra a pagar, na fatura do mês certo pelo dia de fechamento.
   async function handleImport(linhas, { cardId: cartaoId, arquivo }) {
+    if (somenteLeitura) return false;
     if (!householdId || !linhas.length) return 0;
     const cartao = cartaoId ? cartoes.find((c) => c.id === cartaoId) : null;
     try {
@@ -991,10 +1073,11 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         });
         await lote.commit();
       }
+      registrarSucessoGravacao();
       return linhas.length;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
       return 0;
     }
   }
@@ -1079,6 +1162,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function salvarRapido(r) {
+    if (somenteLeitura) return false;
     if (!householdId) return false;
     if (r.repeticao === "unica" && !confirmarSeRepetido(r)) return false;
     if (r.nota && r.repeticao === "unica") r = { ...r, extras: extrasDaNota(r.nota) };
@@ -1108,9 +1192,25 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
     trocarAba("lancar");
   }
 
-  async function handleDelete(id, escopo = "este") {
-    if (!householdId) return;
+  // Excluir lançamento sempre pede confirmação em modal. O detalhe do
+  // lançamento já confirma inline com o alcance da exclusão, então
+  // chama com jaConfirmado para não perguntar duas vezes. A lixeira
+  // da lista chama sem confirmar e o modal aparece aqui.
+  async function handleDelete(id, escopo = "este", jaConfirmado = false) {
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     const alvo = entries.find((e) => e.id === id);
+    if (!jaConfirmado) {
+      const ok = await confirmar({
+        titulo: "Excluir lançamento",
+        mensagem: alvo
+          ? `Você está excluindo "${alvo.desc}" de ${formatBRL(alvo.amount)}. Esse lançamento vai sair do extrato. Não dá para desfazer.`
+          : "Você está excluindo este lançamento. Ele vai sair do extrato. Não dá para desfazer.",
+        textoConfirmar: "Excluir",
+        perigo: true,
+      });
+      if (!ok) return null;
+    }
     // Apagar um adiantamento marca o mês como "sem adiantamento", senão a
     // sincronização criaria ele de novo.
     if (alvo?.adiantamentoDe) {
@@ -1120,12 +1220,14 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         const config = { ...cfg, pulados: Array.from(new Set([...(cfg.pulados || []), alvo.adiantamentoMes])), atualizadoEm: Date.now() };
         try {
           await aplicarPlanoSalario(planejarSalario(alvo.adiantamentoDe, grupo, entries, config));
+          registrarSucessoGravacao();
           setSelectedEntry(null);
+          return true;
         } catch (err) {
           console.error(err);
-          setSaveError(true);
+          registrarErroGravacao();
+          return false;
         }
-        return;
       }
     }
     try {
@@ -1133,38 +1235,52 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       // Compra dividida: as partes que ainda estão a receber podem sair junto.
       if (alvo?.type === "despesa" && alvo.divisaoId) {
         const partes = entries.filter((e) => e.divisaoId === alvo.divisaoId && e.type === "receita" && (e.status || "pago") === "pendente");
-        if (partes.length && window.confirm(`Essa compra foi dividida. Apagar também o que ${partes.map((e) => e.devedor).join(", ")} ainda ia te pagar (${formatBRL(partes.reduce((s, e) => s + e.amount, 0))})?`)) {
-          alvos = [...alvos, ...partes];
+        if (partes.length) {
+          const okPartes = await confirmar({
+            titulo: "Apagar partes a receber",
+            mensagem: `Essa compra foi dividida. Você também está apagando o que ${partes.map((e) => e.devedor).join(", ")} ainda ia te pagar (${formatBRL(partes.reduce((s, e) => s + e.amount, 0))}). Não dá para desfazer. Se cancelar aqui, só a compra é excluída e as partes a receber continuam.`,
+            textoConfirmar: "Apagar partes também",
+            perigo: true,
+          });
+          if (okPartes) alvos = [...alvos, ...partes];
         }
       }
       await Promise.all(
         alvos.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id)))
       );
+      registrarSucessoGravacao();
       setSelectedEntry(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Liga, muda ou desliga adiantamento e descontos de uma entrada fixa que já
   // existe. Reaproveita os meses dela: nada de criar outra entrada.
   async function handleSalvarSalario(entry, cfg) {
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const grupo = grupoDe(entry);
     const config = { ...cfg, atualizadoEm: Date.now() };
     try {
       await aplicarPlanoSalario(planejarSalario(entry.recurringGroupId, grupo, entries, configAtiva(config) ? config : null));
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Muda o dia de recebimento de uma entrada fixa que já existe, deste mês
   // em diante. Os meses que ainda não chegaram ficam "a receber".
   async function handleMudarRegra(entry, regra, dia) {
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const hoje = hojeISO();
     const mesAtual = mesDeHoje();
     const alvos = grupoDe(entry).filter((e) => e.date.slice(0, 7) >= mesAtual);
@@ -1180,38 +1296,49 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         });
       });
       await lote.commit();
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Encerra uma despesa fixa: apaga deste mês em diante e mantém o histórico.
   async function handleEndRecurring(entry) {
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const futuras = entries.filter(
       (e) => e.recurringGroupId === entry.recurringGroupId && e.date >= entry.date
     );
-    const ok = window.confirm(
-      `Encerrar "${entry.desc}" a partir de ${formatDateShort(entry.date)}?\n\n${futuras.length} ${futuras.length === 1 ? "lançamento vai ser apagado" : "lançamentos vão ser apagados"}. O que já passou continua no histórico.`
-    );
-    if (!ok) return;
+    const ok = await confirmar({
+      titulo: "Encerrar despesa fixa",
+      mensagem: `Você está encerrando "${entry.desc}" a partir de ${formatDateShort(entry.date)}. ${futuras.length} ${futuras.length === 1 ? "lançamento vai ser apagado" : "lançamentos vão ser apagados"}. O que já passou continua no histórico. Não dá para desfazer.`,
+      textoConfirmar: "Encerrar e apagar",
+      perigo: true,
+    });
+    if (!ok) return null;
     try {
       await Promise.all(
         futuras.map((e) => deleteDoc(doc(db, "households", householdId, "lancamentos", e.id)))
       );
+      registrarSucessoGravacao();
       setSelectedEntry(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   // Lança mais meses de uma despesa fixa que está chegando ao fim.
   async function handleExtendRecurring(entry) {
-    if (!householdId || !entry.recurringGroupId) return;
+    if (somenteLeitura) return false;
+    if (!householdId || !entry.recurringGroupId) return false;
     const grupo = entries.filter((e) => e.recurringGroupId === entry.recurringGroupId);
-    if (grupo.length === 0) return;
+    if (grupo.length === 0) return false;
     const ultima = grupo.reduce((max, e) => (e.date > max.date ? e : max), grupo[0]);
     const hoje = hojeISO();
     const regra = ultima.type === "receita" ? ultima.regraDia : null;
@@ -1240,9 +1367,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
@@ -1270,7 +1400,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
   // Converte um lançamento (avulso ou parcelado) em despesa fixa.
   async function handleConvertToFixed(entry) {
-    if (!householdId) return;
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     const base = entry.desc.replace(/\s*\(\d+\/\d+\)$/, "");
     try {
       // Sai o que existia deste mês em diante, entra a fixa no lugar.
@@ -1300,10 +1431,13 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           })
         )
       );
+      registrarSucessoGravacao();
       setSelectedEntry(null);
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
@@ -1318,9 +1452,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function handleUpdate(id, changes, escopo = "este") {
-    if (!householdId) return;
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     const alvo = entries.find((e) => e.id === id);
-    if (!alvo) return;
+    if (!alvo) return false;
     // Salário com descontos: o valor digitado é o bruto daquele mês.
     if (alvo.salarioBruto != null && changes.amount !== undefined) {
       const { amount: bruto, ...resto } = changes;
@@ -1364,8 +1499,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             return updateDoc(doc(db, "households", householdId, "lancamentos", e.id), limparVazios(proprios));
           })
         );
+        registrarSucessoGravacao();
         setSelectedEntry(null);
-        return;
+        return true;
       }
 
       if (alvo.installmentGroupId && changes.desc) {
@@ -1378,6 +1514,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       await updateDoc(doc(db, "households", householdId, "lancamentos", id), limparVazios(changes));
 
       // Se a parcela editada tiver um link compartilhado, mantém o link em dia.
+      let linkFalhou = false;
       const target = entries.find((e) => e.id === id);
       if (target?.installmentGroupId) {
         const shareRef = doc(db, "shares", target.installmentGroupId);
@@ -1393,19 +1530,33 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               parcelas: groupEntries.map((g) => ({ index: g.installmentIndex, date: g.date, status: g.status || "pago" })),
               ownerId: user.uid,
               updatedAt: Date.now(),
+              // Mexer na parcela renova a expiração do link público
+              // (e dá expiração a link antigo que ainda não tinha).
+              expiresAt: expiracaoShare(groupEntries.map((g) => g.date)),
             },
             { merge: true }
-          ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));
+          ).catch((e) => {
+            console.warn("Não foi possível atualizar o link da parcela:", e);
+            linkFalhou = true;
+          });
         }
       }
+      if (linkFalhou) {
+        registrarErroGravacao("O lançamento foi salvo, mas o link compartilhado não foi atualizado. Confira o link antes de enviar de novo.");
+      } else {
+        registrarSucessoGravacao();
+      }
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
   async function handleTogglePaid(id, newStatus, pagoDe = "") {
-    if (!householdId) return;
+    if (somenteLeitura) return false;
+    if (!householdId) return false;
     try {
       // Guarda o dia em que foi pago ou recebido: é esse dia que mexe no
       // saldo da conta, não a data de vencimento.
@@ -1416,6 +1567,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         pagoDe: newStatus === "pago" && pagoDe ? pagoDe : deleteField(),
       });
 
+      let linkFalhou = false;
       const target = entries.find((e) => e.id === id);
       if (target?.installmentGroupId) {
         const shareRef = doc(db, "shares", target.installmentGroupId);
@@ -1431,14 +1583,27 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               parcelas: groupEntries.map((g) => ({ index: g.installmentIndex, date: g.date, status: g.status || "pago" })),
               ownerId: user.uid,
               updatedAt: Date.now(),
+              // Mexer na parcela renova a expiração do link público
+              // (e dá expiração a link antigo que ainda não tinha).
+              expiresAt: expiracaoShare(groupEntries.map((g) => g.date)),
             },
             { merge: true }
-          ).catch((e) => console.warn("Não foi possível atualizar o link da parcela:", e));
+          ).catch((e) => {
+            console.warn("Não foi possível atualizar o link da parcela:", e);
+            linkFalhou = true;
+          });
         }
       }
+      if (linkFalhou) {
+        registrarErroGravacao("A situação foi salva, mas o link compartilhado não foi atualizado. Confira o link antes de enviar de novo.");
+      } else {
+        registrarSucessoGravacao();
+      }
+      return true;
     } catch (err) {
       console.error(err);
-      setSaveError(true);
+      registrarErroGravacao();
+      return false;
     }
   }
 
@@ -1449,6 +1614,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const iMes = availableMonths.indexOf(selectedMonth);
 
   return (
+    <ProvedorSomenteLeitura ativo={somenteLeitura}>
     <div className="cdc-shell" style={{ ...theme, fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", fontSize: 14, background: "var(--paper)", color: "var(--ink)" }}>
       <style>{globalStyle}</style>
 
@@ -1475,9 +1641,12 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         navItems={navItems}
         aba={aba}
         onTab={trocarAba}
-        onImportar={() => setImportAberto(true)}
+        onImportar={() => { if (!somenteLeitura) setImportAberto(true); }}
         mobileOpen={menuAberto}
         onCloseMobile={() => setMenuAberto(false)}
+        assinatura={assinatura}
+        temPin={temPin}
+        onPinMudou={onPinMudou}
       />
 
       <div className="cdc-main">
@@ -1493,6 +1662,16 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             <div style={{ fontSize: 11, color: "rgba(241,250,238,0.6)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{activeHousehold?.name}</div>
           </div>
         </div>
+
+        {assinatura && (
+          <AssinaturaBanner
+            user={user}
+            assinante={assinatura.assinante}
+            status={assinatura.status}
+            admin={assinatura.admin}
+            agora={assinatura.agora}
+          />
+        )}
 
         {!consultando && (
           <header className="cdc-topbar">
@@ -1534,7 +1713,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               )}
 
               {aba !== "lancar" && (
-                <button className="cdc-btn-primary cdc-hide-sm" onClick={() => trocarAba("lancar")}>
+                <button className="cdc-btn-primary cdc-hide-sm" disabled={somenteLeitura} title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a lançar" : undefined} onClick={() => trocarAba("lancar")}>
                   <Plus size={16} /> Novo lançamento
                 </button>
               )}
@@ -1543,19 +1722,37 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         )}
 
         <main className={`cdc-page${aba === "lancar" && !consultando ? " cdc-page-narrow" : ""}`}>
+        {(erroCarregamentoLancamentos || erroCarregamentoDividas) && (
+          <div role="alert" className="cdc-card" style={{ marginBottom: 16, padding: "12px 16px", fontSize: 13, lineHeight: 1.55, color: "var(--expense)", borderColor: "var(--expense)" }}>
+            Não foi possível carregar {erroCarregamentoLancamentos && erroCarregamentoDividas ? "os lançamentos e as contas" : erroCarregamentoLancamentos ? "os lançamentos" : "as contas"} agora. A lista pode estar desatualizada. Confira sua internet e recarregue a página.
+          </div>
+        )}
+        {!ativoProprio && !somenteLeituraAssinatura && (
+          <div role="alert" className="cdc-card" style={{ marginBottom: 16, padding: "12px 16px", fontSize: 13, lineHeight: 1.55, color: "var(--ink)" }}>
+            Este caderno é de outra pessoa e está aberto só para consulta. Nada novo será lançado nele. {householdError ? "Não foi possível preparar seu caderno próprio agora. Toque em recarregar para tentar de novo." : "Seu caderno próprio está sendo preparado e será aberto em seguida."}
+            {householdError && onRecarregarCadernos && (
+              <button type="button" className="cdc-btn-primary" onClick={onRecarregarCadernos} style={{ marginLeft: 10, padding: "7px 12px", fontWeight: 700 }}>
+                Recarregar
+              </button>
+            )}
+          </div>
+        )}
         {consultando ? (
           <SharedNotebookView
             user={user}
             household={sharedHouseholds.find((h) => h.id === sharedOpenId)}
-            myHousehold={activeHousehold}
-            myEntries={entries}
-            myCartoes={cartoes}
+            myHousehold={meuHousehold}
+            myEntries={ativoProprio ? entries : []}
+            myCartoes={ativoProprio ? cartoes : []}
             addCategory={addCategory}
             onClose={() => setSharedOpenId(null)}
             onLeave={async (semConfirmar) => {
               const alvo = sharedHouseholds.find((h) => h.id === sharedOpenId);
               if (!alvo) return;
-              if (!semConfirmar && !window.confirm(`Sair de "${alvo.name}"? Você deixa de ver este caderno. O que já foi puxado continua no seu.`)) return;
+              if (!semConfirmar) {
+                const ok = await confirmar({ titulo: "Sair do caderno compartilhado", mensagem: `Você está saindo de "${alvo.name}". Você deixa de ver este caderno. O que já foi puxado continua no seu.`, textoConfirmar: "Sair do caderno", perigo: true });
+                if (!ok) return;
+              }
               const r = await leaveHousehold(alvo.id);
               if (r.ok) setSharedOpenId(null);
               else window.alert(r.message);
@@ -1571,7 +1768,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           <>
             {aba === "caderno" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => setImportAberto(true)} />
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => { if (!somenteLeitura) setImportAberto(true); }} />
 
             <div className="cdc-kpis">
               <div className="cdc-card cdc-kpi" style={{ background: "var(--ink)", borderColor: "var(--ink)", color: "var(--cream)" }}>
@@ -1673,7 +1870,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                       </div>
                     </div>
                     <strong className="mono" style={{ color: "var(--income)" }}>{hideBalance ? "R$ ••••" : formatBRL(e.amount)}</strong>
-                    <button className="cdc-btn-primary" onClick={() => handleTogglePaid(e.id, "pago")} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--income)" }}>
+                    <button className="cdc-btn-primary" disabled={somenteLeitura} onClick={() => handleTogglePaid(e.id, "pago")} style={{ display: "flex", alignItems: "center", gap: 6, background: "var(--income)" }}>
                       <CheckCircle2 size={14} /> Já caiu
                     </button>
                     <button className="cdc-btn-ghost" onClick={() => setSelectedEntry(e)} style={{ fontSize: 12 }}>Caiu outro valor</button>
@@ -1719,7 +1916,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
 
             {aba === "lancar" && (
             <>
-            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => setImportAberto(true)} autoFocus />
+            <QuickEntry categories={categories} cartoes={cartoes} bancos={bancos} cofrinhos={cofrinhos} regras={regras} onSave={salvarRapido} onDetalhar={detalharRapido} onImportarExtrato={() => { if (!somenteLeitura) setImportAberto(true); }} autoFocus />
             {lancadoMsg && (
               <div className="cdc-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 16px", marginBottom: 16, fontSize: 14, color: "var(--income)", borderColor: "rgba(31,138,99,0.3)", background: "rgba(31,138,99,0.06)" }}>
                 <span style={{ display: "flex", alignItems: "center", gap: 8 }}><CheckCircle size={16} /> {lancadoMsg}</span>
@@ -1729,6 +1926,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               </div>
             )}
             <form onSubmit={handleAdd} className="cdc-card" style={{ padding: 0, marginBottom: 24 }}>
+              <fieldset disabled={somenteLeitura} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }}>
               <div style={{ padding: "20px 24px", borderBottom: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <div>
                   <h2 className="cdc-section-title">O que você quer registrar?</h2>
@@ -2137,6 +2335,10 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                   <Plus size={16} /> Lançar
                 </button>
               </div>
+              </fieldset>
+              <div style={{ padding: "0 24px" }}>
+                <AvisoSomenteLeitura visivel={somenteLeitura && Boolean(avisoLeituraForm || desc.trim() || amount)} />
+              </div>
             </form>
             </>
             )}
@@ -2159,9 +2361,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
                 <div>
                   <h2 className="cdc-section-title">Extrato{viewMode === "meu" ? " · só o seu" : ""}</h2>
-                  <div className="cdc-section-sub">Clique num lançamento para ver detalhes, editar ou marcar como pago.</div>
+                  <div className="cdc-section-sub">{somenteLeitura ? "Modo só leitura: clique num lançamento para ver os detalhes." : "Clique num lançamento para ver detalhes, editar ou marcar como pago."}</div>
                 </div>
-                <button className="cdc-btn-ghost" onClick={() => setImportAberto(true)}>
+                <button className="cdc-btn-ghost" disabled={somenteLeitura} title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a lançar" : undefined} onClick={() => setImportAberto(true)}>
                   <Upload size={14} /> Importar extrato
                 </button>
                 {!termoBusca && monthEntries.length > 0 && (() => {
@@ -2306,7 +2508,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                               <button
                                 type="button"
                                 className="cdc-btn"
-                                onClick={(ev) => { ev.stopPropagation(); pagarFatura(item.cartao, item.mes); }}
+                                disabled={somenteLeitura}
+                                title={somenteLeitura ? "Modo só leitura: escolha um plano ou resgate um código para voltar a pagar faturas" : undefined}
+                                onClick={(ev) => { ev.stopPropagation(); if (!somenteLeitura) pagarFatura(item.cartao, item.mes); }}
                                 style={{ flex: "0 0 auto", display: "inline-flex", alignItems: "center", gap: 5, border: "none", background: "var(--income)", color: "#fff", padding: "7px 12px", fontSize: 12, fontWeight: 600, cursor: "pointer", borderRadius: 8 }}
                               >
                                 <CheckCircle2 size={13} /> Pagar fatura
@@ -2393,6 +2597,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                           {e.type === "receita" ? "+" : "−"} {formatBRL(e.amount)}
                         </div>
 
+                        {!somenteLeitura && (
                         <button
                           onClick={(ev) => { ev.stopPropagation(); handleDelete(e.id); }}
                           className="cdc-del"
@@ -2401,6 +2606,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                         >
                           <Trash2 size={14} />
                         </button>
+                        )}
                       </div>
                     );
                   })}
@@ -2413,11 +2619,6 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         </>
         )}
 
-        {saveError && (
-          <div className="cdc-card" style={{ marginTop: 16, padding: "12px 16px", fontSize: 13, color: "var(--expense)" }}>
-            Não foi possível conectar ao banco de dados.
-          </div>
-        )}
         </main>
 
         <nav className="cdc-bottomnav">
@@ -2490,7 +2691,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           cartoes={cartoes}
           onClose={() => setSelectedEntry(null)}
           onTogglePaid={handleTogglePaid}
-          onDelete={handleDelete}
+          onDelete={(id, escopo) => handleDelete(id, escopo, true)}
           onUpdate={handleUpdate}
           onEndRecurring={handleEndRecurring}
           onExtendRecurring={handleExtendRecurring}
@@ -2502,7 +2703,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
           nomesSugeridos={nomesDevedores}
         />
       )}
+      {elementoConfirmacao}
     </div>
+    </ProvedorSomenteLeitura>
   );
 }
 
@@ -2516,8 +2719,32 @@ export default function App() {
   return <AuthenticatedApp />;
 }
 
+// Mensagem de sucesso do código guardada fora da tela de vencido:
+// resgatar sem caderno troca para o caderno e desmonta o formulário,
+// e a confirmação continua visível até a pessoa fechar.
+function AvisoCodigoResgatado({ mensagem, onFechar }) {
+  if (!mensagem) return null;
+  return (
+    <div style={{ ...theme, background: "var(--paper)", padding: "16px clamp(16px, 4vw, 32px) 0", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
+      <div role="status" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", border: "1px solid var(--income)", background: "rgba(31,138,99,0.08)", color: "var(--ink)", borderRadius: 14, padding: "13px 16px", fontSize: 14, lineHeight: 1.55 }}>
+        <span style={{ flex: "1 1 240px", fontWeight: 600 }}>{mensagem}</span>
+        <button type="button" className="cdc-btn-ghost" onClick={onFechar} style={{ padding: "8px 12px", fontWeight: 700 }}>
+          Fechar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AuthenticatedApp() {
   const [user, setUser] = useState(undefined);
+  const [avisoCodigo, setAvisoCodigo] = useState(null);
+  const assinatura = useAssinatura(user || null);
+  const pin = usePin(user || null, assinatura.admin);
+  const rotaAdmin = typeof window !== "undefined" && /^\/admin\/?$/.test(window.location.pathname);
+  // Vencido também carrega o caderno, em modo só leitura. Bloqueado
+  // e sem cadastro continuam fora, sem ver dados.
+  const podeCarregarCaderno = Boolean(user && assinatura.podeVer && !rotaAdmin && !pin.loading && !pin.bloqueadoPorErro && !pin.precisaCadastrar && !pin.precisaDesbloquear);
   const {
     householdId,
     households,
@@ -2525,6 +2752,9 @@ function AuthenticatedApp() {
     members,
     categories,
     loading: hLoading,
+    carregado: hCarregado,
+    error: hError,
+    recarregar: recarregarCadernos,
     switchHousehold,
     createHousehold,
     renameHousehold,
@@ -2537,7 +2767,7 @@ function AuthenticatedApp() {
     addCategory,
     regras,
     saveRule,
-  } = useHousehold(user || null);
+  } = useHousehold(podeCarregarCaderno ? user : null, { somenteLeitura: assinatura.somenteLeitura });
 
   useEffect(() => {
     const unsubscribe = watchAuthState((u) => setUser(u));
@@ -2552,11 +2782,100 @@ function AuthenticatedApp() {
     return <LandingPage />;
   }
 
-  if (hLoading || !householdId) {
-    return <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)" }} />;
+  // Enquanto a leitura do PIN não termina, mostra carregando: nunca
+  // cadastro nem desbloqueio antes de saber se já existe PIN.
+  if (assinatura.loading || pin.loading) {
+    return (
+      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink-soft)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", fontSize: 15 }}>
+        Carregando...
+      </div>
+    );
+  }
+
+  // PIN: obrigatório para o administrador, opcional para os demais.
+  // Se a pessoa cadastrou, pede antes de abrir o caderno ou o painel.
+  // Erro de leitura bloqueia aqui, com mensagem e nova tentativa.
+  if (pin.bloqueadoPorErro || pin.precisaCadastrar || pin.precisaDesbloquear) {
+    return (
+      <PinGate
+        user={user}
+        admin={assinatura.admin}
+        registro={pin.registro}
+        modoInicial={pin.precisaCadastrar ? "cadastrar" : "desbloquear"}
+        erroLeitura={pin.erroLeitura}
+        onTentarDeNovo={pin.recarregar}
+        onPronto={() => { pin.marcarDesbloqueado(); pin.recarregar(); }}
+      />
+    );
+  }
+
+  if (rotaAdmin) {
+    if (!assinatura.admin) {
+      return <AssinaturaVencida user={user} assinante={assinatura.assinante} status="restrito" />;
+    }
+    return <AdminAssinantes />;
+  }
+
+  if (!assinatura.podeVer) {
+    return <AssinaturaVencida user={user} assinante={assinatura.assinante} status={assinatura.status} error={assinatura.error} />;
+  }
+
+  // A decisão central impede os dois defeitos da abertura: tela de
+  // acesso terminado piscando antes de carregar e pagante em dia
+  // mandado pagar quando o caderno falha ao carregar. Erro vira tela
+  // de erro com recarregar em qualquer status. Vencido sem caderno
+  // só aparece com status vencido confirmado, carga terminada e sem
+  // erro. Sem caderno em outro status também é erro, nunca cobrança.
+  const telaCadernos = decidirTelaCadernos({
+    householdId,
+    carregado: hCarregado,
+    loading: hLoading,
+    error: hError,
+    status: assinatura.status,
+  });
+  if (telaCadernos === "carregando") {
+    return (
+      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink-soft)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", fontSize: 15 }}>
+        Carregando seus cadernos...
+      </div>
+    );
+  }
+  if (telaCadernos === "erro-carregamento" || telaCadernos === "sem-caderno") {
+    return (
+      <>
+        <AvisoCodigoResgatado mensagem={avisoCodigo} onFechar={() => setAvisoCodigo(null)} />
+        <AssinaturaVencida
+          user={user}
+          assinante={assinatura.assinante}
+          status={assinatura.status}
+          error={hError}
+          semCaderno
+          erroCarregamento
+          onRecarregar={recarregarCadernos}
+        />
+      </>
+    );
+  }
+  if (telaCadernos === "vencido-sem-caderno") {
+    return (
+      <>
+        <AvisoCodigoResgatado mensagem={avisoCodigo} onFechar={() => setAvisoCodigo(null)} />
+        <AssinaturaVencida
+          user={user}
+          assinante={assinatura.assinante}
+          status={assinatura.status}
+          error={hError}
+          semCaderno
+          onCodigoResgatado={setAvisoCodigo}
+        />
+      </>
+    );
   }
 
   return (
+    <>
+    <AvisoCodigoResgatado mensagem={avisoCodigo} onFechar={() => setAvisoCodigo(null)} />
+    <ProvedorAvisosGravacao>
     <Ledger
       user={user}
       householdId={householdId}
@@ -2576,6 +2895,16 @@ function AuthenticatedApp() {
       addCategory={addCategory}
       regras={regras}
       saveRule={saveRule}
+      assinatura={assinatura}
+      temPin={pin.temPin}
+      onPinMudou={pin.recarregar}
+      householdError={hError}
+      onRecarregarCadernos={recarregarCadernos}
     />
+    </ProvedorAvisosGravacao>
+    {!assinatura.admin && !assinatura.somenteLeitura && (
+      <PinBanner user={user} temPin={pin.temPin} onMudou={pin.recarregar} />
+    )}
+    </>
   );
 }
