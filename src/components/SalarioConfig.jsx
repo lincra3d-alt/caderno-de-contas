@@ -4,6 +4,7 @@ import { monthLabel, formatBRL } from "../lib/theme";
 import { somarMeses } from "../lib/fatura";
 import { parseValorBR } from "../lib/quickParse";
 import { useConfirmacao } from "./ConfirmDialog";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 const rotulo = { fontSize: 11, color: "var(--ink-soft)", marginBottom: 4 };
 const novoId = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -11,6 +12,8 @@ const paraCampo = (v) => (v === undefined || v === null || v === "" ? "" : Strin
 
 // Formulário de adiantamento e descontos fixos de uma entrada fixa de salário.
 export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCancel }) {
+  const somenteLeitura = useSomenteLeitura();
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
   const a = config?.adiantamento || {};
   const [temAdiant, setTemAdiant] = useState(Boolean(a.ativo));
   const [dia, setDia] = useState(a.dia || 20);
@@ -33,7 +36,8 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
   }
 
   async function salvar(ev) {
-    ev.preventDefault();
+    if (barrarEnvioSomenteLeitura(ev, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     setErro("");
     if (temAdiant) {
       const d = parseInt(dia, 10);
@@ -65,6 +69,7 @@ export default function SalarioConfig({ config, mesSalario, bruto, onSave, onCan
 
   return (
     <form onSubmit={salvar} style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+      <AvisoSomenteLeitura visivel={avisoLeitura} />
       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
         <input type="checkbox" checked={temAdiant} onChange={(e) => setTemAdiant(e.target.checked)} />
         Tem adiantamento

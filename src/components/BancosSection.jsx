@@ -9,7 +9,7 @@ import CardsSection, { faturaDoLancamento } from "./CardsSection";
 import BancoLogo, { BancoPicker } from "./BancoLogo";
 import { parseValorBR } from "../lib/quickParse";
 import { useConfirmacao } from "./ConfirmDialog";
-import { useSomenteLeitura } from "./SomenteLeitura";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 function hojeISO() {
   const d = new Date();
@@ -237,6 +237,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   const [saldoEdit, setSaldoEdit] = useState(null); // { id, valor }
   const [movCof, setMovCof] = useState(null); // { id, tipo: "guardar" | "resgatar", valor }
   const [busy, setBusy] = useState(false);
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
 
   const col = (nome) => collection(db, "households", householdId, nome);
   const autor = { addedBy: user.uid, authorName: user.displayName, authorPhoto: user.photoURL };
@@ -249,8 +250,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function criarEmprestimo(e) {
-    e.preventDefault();
-    if (somenteLeitura) return;
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseValorBR(formEmp.valor);
     const n = Math.max(1, Math.min(120, parseInt(formEmp.parcelas, 10) || 0));
     const pagas = Math.max(0, Math.min(n, parseInt(formEmp.pagas, 10) || 0));
@@ -292,8 +293,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function salvarSaldo(e, emp) {
-    if (somenteLeitura) return;
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseValorBR(saldoEdit.valor);
     setBusy(true);
     await updateDoc(doc(db, "households", householdId, "dividas", emp.id), { saldoDevedor: valor > 0 ? valor : 0 });
@@ -311,8 +312,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function criarCofrinho(e) {
-    if (somenteLeitura) return;
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     setBusy(true);
     await addDoc(col("dividas"), {
       tipo: "cofrinho",
@@ -328,8 +329,8 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
   }
 
   async function moverCofrinho(e, cof) {
-    if (somenteLeitura) return;
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseValorBR(movCof.valor);
     if (!valor) return;
     setBusy(true);
@@ -430,6 +431,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       >
         {formEmp && (
           <form onSubmit={criarEmprestimo} style={formBox}>
+            <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
               <Campo label="Nome">
                 <input className="cdc-input" value={formEmp.nome} placeholder={`Empréstimo ${banco.nome}`} onChange={(e) => setFormEmp({ ...formEmp, nome: e.target.value })} />
@@ -497,6 +499,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                 <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px dotted var(--line)" }}>
                   {saldoEdit && saldoEdit.id === emp.id ? (
                     <form onSubmit={(e) => salvarSaldo(e, emp)} style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+                      <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
                       <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>Saldo devedor</span>
                       <input className="cdc-input mono" autoFocus inputMode="decimal" placeholder="principal restante" value={saldoEdit.valor} onChange={(e) => setSaldoEdit({ ...saldoEdit, valor: e.target.value })} style={{ flex: "1 1 120px" }} />
                       <button type="submit" disabled={busy} className="cdc-btn-primary" style={{ padding: "8px 12px" }}>Salvar</button>
@@ -538,6 +541,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
       >
         {formCof && (
           <form onSubmit={criarCofrinho} style={formBox}>
+            <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
               <Campo label="Nome">
                 <input className="cdc-input" value={formCof.nome} placeholder="Viagem, reserva de emergência..." onChange={(e) => setFormCof({ ...formCof, nome: e.target.value })} />
@@ -588,6 +592,7 @@ function BancoDetalhe({ banco, r, saldoCofrinho, voltar, householdId, user, debt
                 )}
                 {mov ? (
                   <form onSubmit={(e) => moverCofrinho(e, cof)} style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                    <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
                     <input className="cdc-input mono" autoFocus inputMode="decimal" placeholder={mov.tipo === "guardar" ? "Quanto guardar" : "Quanto resgatar"} value={mov.valor} onChange={(e) => setMovCof({ ...mov, valor: e.target.value })} />
                     <button type="submit" disabled={busy} className="cdc-btn-primary" style={{ padding: "8px 12px" }}>OK</button>
                   </form>

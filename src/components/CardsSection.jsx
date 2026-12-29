@@ -9,7 +9,7 @@ import { bancoDoCartao, infoBanco, detectarBanco, bancosEmUso } from "../lib/ban
 import PagarDialog from "./PagarDialog";
 import { contaDoLimite } from "../lib/limite";
 import { useConfirmacao } from "./ConfirmDialog";
-import { useSomenteLeitura } from "./SomenteLeitura";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 // A coleção no banco continua se chamando "dividas" para aproveitar as regras
 // que já estão publicadas e não perder nada que já foi cadastrado.
@@ -41,6 +41,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
   const [busy, setBusy] = useState(false);
   const [editandoId, setEditandoId] = useState(null);
   const [editForm, setEditForm] = useState(null);
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
 
   function abrirEdicao(card) {
     setEditForm({
@@ -56,8 +57,8 @@ export default function CardsSection({ householdId, user, cards, entries, select
   }
 
   async function salvarEdicao(e, card) {
-    e.preventDefault();
-    if (somenteLeitura) return;
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     if (!editForm.nome.trim()) return;
     const valor = parseFloat(String(editForm.limite).replace(",", "."));
     setBusy(true);
@@ -80,8 +81,8 @@ export default function CardsSection({ householdId, user, cards, entries, select
   const legado = useMemo(() => (mostrarLegado ? cards.filter((c) => !c.tipo) : []), [cards, mostrarLegado]);
 
   async function handleCreate(e) {
-    if (somenteLeitura) return;
-    e.preventDefault();
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const valor = parseFloat(String(limite).replace(",", "."));
     // Sem nome escrito, o cartão leva o nome do banco escolhido.
     const nomeFinal = nome.trim() || (banco ? banco.nome : bancoTexto.trim());
@@ -178,6 +179,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
       {showForm && (
         <form onSubmit={handleCreate} style={{ border: "1px dashed var(--line)", padding: 14, marginBottom: 14, background: "rgba(255,255,255,0.5)" }}>
+          <AvisoSomenteLeitura visivel={avisoLeitura} />
           {!bancoFiltro && (
             <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 10 }}>
               {banco && <BancoLogo banco={banco.key} nome={banco.nome} size={34} />}
@@ -386,6 +388,7 @@ export default function CardsSection({ householdId, user, cards, entries, select
 
                 {editandoId === card.id && editForm && (
                   <form onSubmit={(e) => salvarEdicao(e, card)} style={{ marginTop: 12, paddingTop: 12, borderTop: "1px dotted var(--line)" }}>
+                    <AvisoSomenteLeitura visivel={avisoLeitura} />
                     <div style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", color: "var(--ink-soft)", marginBottom: 10 }}>
                       EDITANDO O CARTÃO
                     </div>

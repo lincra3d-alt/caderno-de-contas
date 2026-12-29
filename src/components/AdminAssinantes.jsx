@@ -193,7 +193,7 @@ export default function AdminAssinantes() {
     const valor = planoEscolhido.preco;
     const ok = await confirmar({
       titulo: `Liberar plano ${plano}`,
-      mensagem: `Você está confirmando o pagamento do plano ${plano} de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}), ${dias} dias, valor de referência ${formatBRL(valor)}. O trecho pago fica até ${formatarDataHora(dados.trechoPagoAte)} e o acesso total até ${formatarDataHora(dados.pagoAte)}. A pessoa conta como pagante e entra na receita enquanto o trecho pago estiver vigente. A liberação fica registrada no histórico.`,
+      mensagem: `Você está confirmando o pagamento do plano ${plano} de ${nomeDe(assinante)} (${assinante.email || "sem e-mail"}), ${dias} dias, valor de referência ${formatBRL(valor)}. O trecho pago fica até ${formatarDataHora(dados.trechoPagoAte)} e o acesso total até ${formatarDataHora(dados.pagoAte)}. A pessoa conta como pagante e entra na receita enquanto o trecho pago estiver vigente.${assinante.bloqueado ? " Esta conta está bloqueada e esta liberação também desbloqueia o acesso." : ""} A liberação fica registrada no histórico.`,
       textoConfirmar: "Confirmar pagamento",
     });
     if (!ok) return;
@@ -507,6 +507,7 @@ export default function AdminAssinantes() {
                     const fimTeste = validacaoTeste?.ok ? novoFimTeste(testeQuantidade, testeUnidade) : null;
                     const validacaoCortesia = cortesiaDeste ? validarCortesiaPersonalizada(cortesiaQuantidade, cortesiaUnidade) : null;
                     const fimCortesia = validacaoCortesia?.ok ? dadosCortesiaDuracao(a, validacaoCortesia.minutos).pagoAte : null;
+                    const trechoPagoVigente = trechoPagoAte(a) && trechoPagoAte(a) > new Date() ? trechoPagoAte(a) : null;
                     return (
                       <React.Fragment key={a.id}>
                       <tr style={{ borderBottom: cortesiaDeste || testeDeste ? "none" : "1px solid var(--line)" }}>
@@ -543,7 +544,7 @@ export default function AdminAssinantes() {
                                 <CalendarPlus size={15} /> {plano.nome} +{plano.dias} dias
                               </button>
                             ))}
-                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => (cortesiaDeste ? setCortesiaAberta(null) : abrirCortesia(a))} title="Liberar cortesia personalizada em minutos, horas, dias ou meses, sem pagamento e sem receita" style={{ borderStyle: "dashed" }}>
+                            <button type="button" className="cdc-btn-ghost" disabled={ocupado} onClick={() => (cortesiaDeste ? setCortesiaAberta(null) : abrirCortesia(a))} title="Liberar cortesia personalizada em minutos, horas, dias ou meses, sem pagamento novo" style={{ borderStyle: "dashed" }}>
                               <Gift size={15} /> Cortesia personalizada
                             </button>
                             {editavelTeste && (
@@ -594,9 +595,9 @@ export default function AdminAssinantes() {
                                 {erroCortesia ? (
                                   <span style={{ color: "var(--expense)", fontWeight: 600 }}>{erroCortesia}</span>
                                 ) : fimCortesia ? (
-                                  <>Cortesia de {textoDuracaoCortesia(cortesiaQuantidade, cortesiaUnidade)}: o acesso fica liberado até <strong>{formatarDataHora(fimCortesia)}</strong>, sem apagar o tempo de teste ou de acesso que ainda resta. Não é pagamento e não entra na receita.</>
+                                  <>Cortesia de {textoDuracaoCortesia(cortesiaQuantidade, cortesiaUnidade)}: o acesso fica liberado até <strong>{formatarDataHora(fimCortesia)}</strong>, sem apagar o tempo de teste ou de acesso que ainda resta. {trechoPagoVigente ? <>Não é pagamento novo: o trecho pago continua contando como pagante e receita até <strong>{formatarDataHora(trechoPagoVigente)}</strong>, e a cortesia fica depois dele.</> : "Não é pagamento e o período de cortesia não entra na receita."}{a.bloqueado ? " Esta conta está bloqueada e a cortesia também desbloqueia o acesso." : ""}</>
                                 ) : (
-                                  <>Escolha quanto tempo liberar. Mês vale 30 dias. Não é pagamento e não entra na receita.</>
+                                  <>Escolha quanto tempo liberar. Mês vale 30 dias. {trechoPagoVigente ? <>O trecho pago continua contando como pagante e receita até <strong>{formatarDataHora(trechoPagoVigente)}</strong>, e a cortesia fica depois dele.</> : "Não é pagamento e o período de cortesia não entra na receita."}{a.bloqueado ? " Esta conta está bloqueada e a cortesia também desbloqueia o acesso." : ""}</>
                                 )}
                               </div>
                             </div>

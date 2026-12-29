@@ -9,7 +9,7 @@ import { infoBanco } from "../lib/bancos";
 import { fraseDoDocumento } from "../lib/notaFiscal";
 import { pistaDaAtividade } from "../lib/qrNota";
 import LerNotaDialog from "./LerNotaDialog";
-import { useSomenteLeitura } from "./SomenteLeitura";
+import { AvisoSomenteLeitura, TEXTO_NADA_SALVO_SOMENTE_LEITURA, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 const EXEMPLOS = ["almoço 45 no crédito nubank", "geladeira 280 parcela 5 de 10 nubank", "mercado 80 no débito itaú", "recebi salário 3200 no itaú", "guardei 200 no cofrinho nubank", "netflix 55,90 fixo", "geladeira 10x 280 no cartão"];
 
@@ -129,8 +129,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
   }
 
   async function salvar(e) {
-    e?.preventDefault();
-    if (somenteLeitura) return;
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAviso({ ok: false, text: TEXTO_NADA_SALVO_SOMENTE_LEITURA }))) return;
     if (!r?.valido || salvando) return;
     setSalvando(true);
     const comNota = nota ? { ...r, nota } : r;
@@ -335,6 +334,7 @@ export default function QuickEntry({ categories, cartoes, bancos = [], cofrinhos
         />
       )}
       </fieldset>
+      <AvisoSomenteLeitura visivel={somenteLeitura && Boolean(texto.trim())} />
     </form>
   );
 }

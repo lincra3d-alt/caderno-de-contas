@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Plus, Trash2, ArrowUpRight, ArrowDownRight, BookOpen, Eye, EyeOff, Repeat, Search, X, Circle, CheckCircle2, LayoutDashboard, PlusCircle, CreditCard, ListChecks, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Menu, Wallet, Clock, Tag, CalendarDays, CheckCircle, Lock, Upload, Landmark } from "lucide-react";
 import { db, watchAuthState, signInWithGoogle } from "./firebase";
-import { useHousehold } from "./hooks/useHousehold";
+import { decidirTelaCadernos, useHousehold } from "./hooks/useHousehold";
 import { useMemberProfiles } from "./hooks/useMemberProfiles";
 import BancosSection from "./components/BancosSection";
 import { bancosEmUso, bancoDoLancamento, bancoDoCartao, infoBanco } from "./lib/bancos";
@@ -34,7 +34,7 @@ import { useAssinatura } from "./hooks/useAssinatura";
 import { usePin } from "./hooks/usePin";
 import PinGate, { PinBanner } from "./components/PinGate";
 import AssinaturaBanner from "./components/AssinaturaBanner";
-import { ProvedorSomenteLeitura } from "./components/SomenteLeitura";
+import { AvisoSomenteLeitura, ProvedorSomenteLeitura, barrarEnvioSomenteLeitura } from "./components/SomenteLeitura";
 import { useConfirmacao } from "./components/ConfirmDialog";
 import { chaveRegra, sugerirCategoria, parseValorBR, normalizar } from "./lib/quickParse";
 import CategoryIcon from "./lib/categoryIcons";
@@ -179,7 +179,7 @@ function CategoryBreakdown({ entries }) {
   );
 }
 
-function Ledger({ user, householdId, households, sharedHouseholds, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, criarConvite, cancelarConvite, deleteHousehold, leaveHousehold, removeMember, categories, addCategory, regras = {}, saveRule, assinatura, temPin, onPinMudou }) {
+function Ledger({ user, householdId, households, sharedHouseholds, switchHousehold, createHousehold, renameHousehold, members, joinHousehold, criarConvite, cancelarConvite, deleteHousehold, leaveHousehold, removeMember, categories, addCategory, regras = {}, saveRule, assinatura, temPin, onPinMudou, householdError, onRecarregarCadernos }) {
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -205,7 +205,15 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   // Modo só leitura no vencimento: vê tudo, não grava nada. O sinal
   // desce para as telas filhas pelo ProvedorSomenteLeitura e fecha os
   // handlers daqui; a trava no banco fica nas regras completas.
-  const somenteLeitura = Boolean(assinatura?.somenteLeitura);
+  const somenteLeituraAssinatura = Boolean(assinatura?.somenteLeitura);
+  // Trava extra do caderno compartilhado: se o principal ainda é de
+  // outra pessoa (vencido só com compartilhado, liberado com o app
+  // aberto e caderno próprio ainda sendo criado, ou falha nessa
+  // criação), nada grava nele. A gravação só volta quando um
+  // caderno próprio estiver ativo.
+  const ativoProprio = households.some((h) => h.id === householdId);
+  const somenteLeitura = somenteLeituraAssinatura || !ativoProprio;
+  const [avisoLeituraForm, setAvisoLeituraForm] = useState(false);
 
   function trocarAba(key) {
     setAba(key);
@@ -246,8 +254,28 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   const cartoes = useMemo(() => debts.filter((d) => d.tipo === "cartao"), [debts]);
   const bancos = useMemo(() => bancosEmUso(debts, entries), [debts, entries]);
   const cofrinhos = useMemo(() => debts.filter((d) => d.tipo === "cofrinho"), [debts]);
-  const activeHousehold = households.find((h) => h.id === householdId);
+  const activeHousehold = [...households, ...sharedHouseholds].find((h) => h.id === householdId);
+  const meuHousehold = households.find((h) => h.id === householdId) || households[0] || null;
   const otherHouseholds = households.filter((h) => h.id !== householdId);
+
+  // Trocar de caderno não pode mostrar lançamento, dívida ou diálogo
+  // do caderno anterior como se fosse do novo. O texto do formulário
+  // de lançamento continua, porque ele ainda não foi gravado em
+  // lugar nenhum e a pessoa pode salvar no caderno certo depois.
+  const cadernoAnterior = useRef(householdId);
+  useEffect(() => {
+    if (cadernoAnterior.current === householdId) return;
+    cadernoAnterior.current = householdId;
+    setEntries([]);
+    setDebts([]);
+    setLoading(true);
+    setSaveError(false);
+    setSelectedEntry(null);
+    setImportAberto(false);
+    setDevoAberto(false);
+    setSaldoAberto(false);
+    setFaturaPagar(null);
+  }, [householdId]);
 
   useEffect(() => {
     if (categories.length && !category) setCategory(categories[0]);
@@ -276,6 +304,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
       q,
       (snapshot) => {
         setEntries(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setSaveError(false);
         setLoading(false);
       },
       (err) => {
@@ -356,9 +385,16 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   useEffect(() => {
     if (!householdId) return;
     const q = query(collection(db, "households", householdId, "dividas"), orderBy("createdAt", "desc"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setDebts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        setDebts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => {
+        console.error(err);
+        setSaveError(true);
+      }
+    );
     return () => unsubscribe();
   }, [householdId]);
 
@@ -803,8 +839,8 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
   }
 
   async function handleAdd(e) {
-    e.preventDefault();
-    if (somenteLeitura) return;
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setAvisoLeituraForm(true))) return;
+    setAvisoLeituraForm(false);
     const value = parseValorBR(amount);
     if (!desc.trim() || !value || value <= 0 || !householdId) return;
     const dados = {
@@ -1617,13 +1653,28 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         )}
 
         <main className={`cdc-page${aba === "lancar" && !consultando ? " cdc-page-narrow" : ""}`}>
+        {saveError && (
+          <div role="alert" className="cdc-card" style={{ marginBottom: 16, padding: "12px 16px", fontSize: 13, lineHeight: 1.55, color: "var(--expense)", borderColor: "var(--expense)" }}>
+            Não foi possível carregar ou salvar agora. Confira sua internet e recarregue a página. Enquanto este aviso estiver aqui, não considere um lançamento como salvo sem conferir no extrato.
+          </div>
+        )}
+        {!ativoProprio && !somenteLeituraAssinatura && (
+          <div role="alert" className="cdc-card" style={{ marginBottom: 16, padding: "12px 16px", fontSize: 13, lineHeight: 1.55, color: "var(--ink)" }}>
+            Este caderno é de outra pessoa e está aberto só para consulta. Nada novo será lançado nele. {householdError ? "Não foi possível preparar seu caderno próprio agora. Toque em recarregar para tentar de novo." : "Seu caderno próprio está sendo preparado e será aberto em seguida."}
+            {householdError && onRecarregarCadernos && (
+              <button type="button" className="cdc-btn-primary" onClick={onRecarregarCadernos} style={{ marginLeft: 10, padding: "7px 12px", fontWeight: 700 }}>
+                Recarregar
+              </button>
+            )}
+          </div>
+        )}
         {consultando ? (
           <SharedNotebookView
             user={user}
             household={sharedHouseholds.find((h) => h.id === sharedOpenId)}
-            myHousehold={activeHousehold}
-            myEntries={entries}
-            myCartoes={cartoes}
+            myHousehold={meuHousehold}
+            myEntries={ativoProprio ? entries : []}
+            myCartoes={ativoProprio ? cartoes : []}
             addCategory={addCategory}
             onClose={() => setSharedOpenId(null)}
             onLeave={async (semConfirmar) => {
@@ -2216,6 +2267,9 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
                 </button>
               </div>
               </fieldset>
+              <div style={{ padding: "0 24px" }}>
+                <AvisoSomenteLeitura visivel={somenteLeitura && Boolean(avisoLeituraForm || desc.trim() || amount)} />
+              </div>
             </form>
             </>
             )}
@@ -2496,11 +2550,6 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
         </>
         )}
 
-        {saveError && (
-          <div className="cdc-card" style={{ marginTop: 16, padding: "12px 16px", fontSize: 13, color: "var(--expense)" }}>
-            Não foi possível conectar ao banco de dados.
-          </div>
-        )}
         </main>
 
         <nav className="cdc-bottomnav">
@@ -2601,8 +2650,26 @@ export default function App() {
   return <AuthenticatedApp />;
 }
 
+// Mensagem de sucesso do código guardada fora da tela de vencido:
+// resgatar sem caderno troca para o caderno e desmonta o formulário,
+// e a confirmação continua visível até a pessoa fechar.
+function AvisoCodigoResgatado({ mensagem, onFechar }) {
+  if (!mensagem) return null;
+  return (
+    <div style={{ ...theme, background: "var(--paper)", padding: "16px clamp(16px, 4vw, 32px) 0", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
+      <div role="status" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", border: "1px solid var(--income)", background: "rgba(31,138,99,0.08)", color: "var(--ink)", borderRadius: 14, padding: "13px 16px", fontSize: 14, lineHeight: 1.55 }}>
+        <span style={{ flex: "1 1 240px", fontWeight: 600 }}>{mensagem}</span>
+        <button type="button" className="cdc-btn-ghost" onClick={onFechar} style={{ padding: "8px 12px", fontWeight: 700 }}>
+          Fechar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AuthenticatedApp() {
   const [user, setUser] = useState(undefined);
+  const [avisoCodigo, setAvisoCodigo] = useState(null);
   const assinatura = useAssinatura(user || null);
   const pin = usePin(user || null, assinatura.admin);
   const rotaAdmin = typeof window !== "undefined" && /^\/admin\/?$/.test(window.location.pathname);
@@ -2616,7 +2683,9 @@ function AuthenticatedApp() {
     members,
     categories,
     loading: hLoading,
+    carregado: hCarregado,
     error: hError,
+    recarregar: recarregarCadernos,
     switchHousehold,
     createHousehold,
     renameHousehold,
@@ -2682,27 +2751,61 @@ function AuthenticatedApp() {
     return <AssinaturaVencida user={user} assinante={assinatura.assinante} status={assinatura.status} error={assinatura.error} />;
   }
 
-  if (!householdId && hLoading) {
-    return <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)" }} />;
-  }
-
-  // Vencido sem caderno próprio (nunca abriu o caderno durante o
-  // teste): nada é criado em modo só leitura, e a pessoa vê uma tela
-  // honesta com planos, código e suporte, nunca uma tela em branco.
-  if (!householdId) {
+  // A decisão central impede os dois defeitos da abertura: tela de
+  // acesso terminado piscando antes de carregar e pagante em dia
+  // mandado pagar quando o caderno falha ao carregar. Erro vira tela
+  // de erro com recarregar em qualquer status. Vencido sem caderno
+  // só aparece com status vencido confirmado, carga terminada e sem
+  // erro. Sem caderno em outro status também é erro, nunca cobrança.
+  const telaCadernos = decidirTelaCadernos({
+    householdId,
+    carregado: hCarregado,
+    loading: hLoading,
+    error: hError,
+    status: assinatura.status,
+  });
+  if (telaCadernos === "carregando") {
     return (
-      <AssinaturaVencida
-        user={user}
-        assinante={assinatura.assinante}
-        status={assinatura.status}
-        error={hError}
-        semCaderno
-      />
+      <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink-soft)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", fontSize: 15 }}>
+        Carregando seus cadernos...
+      </div>
+    );
+  }
+  if (telaCadernos === "erro-carregamento" || telaCadernos === "sem-caderno") {
+    return (
+      <>
+        <AvisoCodigoResgatado mensagem={avisoCodigo} onFechar={() => setAvisoCodigo(null)} />
+        <AssinaturaVencida
+          user={user}
+          assinante={assinatura.assinante}
+          status={assinatura.status}
+          error={hError}
+          semCaderno
+          erroCarregamento
+          onRecarregar={recarregarCadernos}
+        />
+      </>
+    );
+  }
+  if (telaCadernos === "vencido-sem-caderno") {
+    return (
+      <>
+        <AvisoCodigoResgatado mensagem={avisoCodigo} onFechar={() => setAvisoCodigo(null)} />
+        <AssinaturaVencida
+          user={user}
+          assinante={assinatura.assinante}
+          status={assinatura.status}
+          error={hError}
+          semCaderno
+          onCodigoResgatado={setAvisoCodigo}
+        />
+      </>
     );
   }
 
   return (
     <>
+    <AvisoCodigoResgatado mensagem={avisoCodigo} onFechar={() => setAvisoCodigo(null)} />
     <Ledger
       user={user}
       householdId={householdId}
@@ -2725,6 +2828,8 @@ function AuthenticatedApp() {
       assinatura={assinatura}
       temPin={pin.temPin}
       onPinMudou={pin.recarregar}
+      householdError={hError}
+      onRecarregarCadernos={recarregarCadernos}
     />
     {!assinatura.admin && !assinatura.somenteLeitura && (
       <PinBanner user={user} temPin={pin.temPin} onMudou={pin.recarregar} />

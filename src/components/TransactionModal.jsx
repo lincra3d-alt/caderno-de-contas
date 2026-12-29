@@ -15,7 +15,7 @@ import { EscolherConta } from "./PagarDialog";
 import { textoRegra } from "../lib/diasUteis";
 import { expiracaoShare } from "../lib/shareLink";
 import { useConfirmacao } from "./ConfirmDialog";
-import { useSomenteLeitura } from "./SomenteLeitura";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 const SCOPES = [
   ["este", "Só este mês"],
@@ -62,6 +62,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   const [shareState, setShareState] = useState("idle"); // idle | busy | copied | error
   const [editing, setEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
   const [form, setForm] = useState(null);
   const [editScope, setEditScope] = useState("este");
   const [deleteScope, setDeleteScope] = useState("este");
@@ -143,8 +144,8 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
   }
 
   async function saveEdit(ev) {
-    if (somenteLeitura) return;
-    ev.preventDefault();
+    if (barrarEnvioSomenteLeitura(ev, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     const value = parseFloat(String(form.amount).replace(",", "."));
     if (!form.desc.trim() || !value || value <= 0) return;
     setSavingEdit(true);
@@ -346,6 +347,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
 
         {editing ? (
           <form onSubmit={saveEdit}>
+            <AvisoSomenteLeitura visivel={avisoLeitura} />
             <div style={{ fontSize: 11, letterSpacing: "0.08em", color: "var(--ink-soft)", marginBottom: 14 }}>
               EDITANDO LANÇAMENTO
             </div>

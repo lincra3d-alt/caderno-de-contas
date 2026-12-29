@@ -7,7 +7,7 @@ import { PinSettings } from "./PinGate";
 import { signOutUser } from "../firebase";
 import { ehAdmin } from "../lib/assinatura";
 import { useConfirmacao } from "./ConfirmDialog";
-import { useSomenteLeitura } from "./SomenteLeitura";
+import { TEXTO_NADA_SALVO_SOMENTE_LEITURA, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 function exportarCSV(caderno, entries, cartoes) {
   const nomeCartao = Object.fromEntries(cartoes.map((c) => [c.id, c.nome]));
@@ -109,7 +109,10 @@ export default function CadernosBar({
   const [confirmar, elementoConfirmacao] = useConfirmacao();
   const somenteLeitura = useSomenteLeitura();
 
-  const active = households.find((h) => h.id === householdId);
+  // O ativo pode ser compartilhado quando a pessoa vencida só tem
+  // caderno de outra pessoa. Nome, membros, configurações e
+  // exportação precisam reconhecê-lo, sem liberar ação de dono.
+  const active = [...households, ...sharedHouseholds].find((h) => h.id === householdId);
   const isOwner = active?.ownerId === user.uid;
   const ownerName = active && !isOwner ? profiles[active.ownerId]?.name : null;
   const isLast = households.length <= 1;
@@ -158,8 +161,7 @@ export default function CadernosBar({
   }
 
   async function handleJoin(e) {
-    e.preventDefault();
-    if (somenteLeitura) return;
+    if (barrarEnvioSomenteLeitura(e, somenteLeitura, () => setJoinMsg({ ok: false, text: TEXTO_NADA_SALVO_SOMENTE_LEITURA }))) return;
     setJoining(true);
     setJoinMsg(null);
     const result = await joinHousehold(code);
@@ -190,7 +192,7 @@ export default function CadernosBar({
 
   function handleRename() {
     if (somenteLeitura) return;
-    if (!active) return;
+    if (!active || !isOwner) return;
     const name = window.prompt("Novo nome do caderno:", active.name);
     if (name === null || !name.trim()) return;
     renameHousehold(active.id, name);
@@ -472,11 +474,11 @@ export default function CadernosBar({
             Caderno atual
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 10 }}>
-            <button disabled={somenteLeitura} onClick={handleRename} className="cdc-btn" style={optionBtn(false, somenteLeitura)}>
+            <button disabled={somenteLeitura || !isOwner} onClick={handleRename} className="cdc-btn" style={optionBtn(false, somenteLeitura || !isOwner)}>
               <Pencil size={17} />
               <div>
                 Renomear caderno
-                <div style={optionHint}>Muda o nome para todas as pessoas</div>
+                <div style={optionHint}>{isOwner ? "Muda o nome para todas as pessoas" : "Só quem criou o caderno pode renomear"}</div>
               </div>
             </button>
             <button onClick={() => abrir("membros")} className="cdc-btn" style={optionBtn(false, false)}>

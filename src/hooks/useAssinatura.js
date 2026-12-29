@@ -87,6 +87,10 @@ export function useAssinatura(user) {
           (docSnap) => {
             if (!ativo) return;
             setAssinante(docSnap.exists() ? { id: docSnap.id, ...docSnap.data() } : null);
+            // Leitura boa limpa erro antigo: assinatura excluída com
+            // o app aberto precisa mostrar sem cadastro, não falha
+            // velha de uma tentativa anterior.
+            setError(null);
             setAgora(new Date());
             setLoading(false);
           },

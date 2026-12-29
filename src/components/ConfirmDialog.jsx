@@ -14,6 +14,9 @@ export function useConfirmacao() {
 
   const confirmar = useCallback((opcoes) => {
     return new Promise((resolve) => {
+      // Segunda confirmação com outra aberta cancela a anterior em
+      // vez de deixar a promessa dela pendurada para sempre.
+      resolverRef.current?.(false);
       resolverRef.current = resolve;
       setPedido(opcoes);
     });

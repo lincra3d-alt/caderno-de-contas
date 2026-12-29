@@ -7,7 +7,7 @@ import { parseValorBR } from "../lib/quickParse";
 import { saldosDasContas, docDoBanco, hojeISO } from "../lib/saldoContas";
 import BancoLogo from "./BancoLogo";
 import { useConfirmacao } from "./ConfirmDialog";
-import { useSomenteLeitura } from "./SomenteLeitura";
+import { AvisoSomenteLeitura, barrarEnvioSomenteLeitura, useSomenteLeitura } from "./SomenteLeitura";
 
 // Saldo de cada conta e o total delas. Cofrinhos ficam à parte, fora do total.
 export default function SaldoContasDialog({ householdId, user, debts, entries, onClose }) {
@@ -18,14 +18,15 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
   const [erro, setErro] = useState("");
   const [transf, setTransf] = useState(null); // { de, para, valor, data }
   const [erroTransf, setErroTransf] = useState("");
+  const [avisoLeitura, setAvisoLeitura] = useState(false);
   const transferencias = debts
     .filter((d) => d.tipo === "transferencia")
     .sort((a, b) => (b.data || "").localeCompare(a.data || "") || (b.createdAt || 0) - (a.createdAt || 0));
   const nomeConta = (key) => (s.contas.find((c) => c.banco.key === key)?.banco.nome) || key;
 
   async function salvarTransf(ev) {
-    ev.preventDefault();
-    if (somenteLeitura) return;
+    if (barrarEnvioSomenteLeitura(ev, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     setErroTransf("");
     const valor = parseValorBR(transf.valor);
     if (!transf.de || !transf.para) return setErroTransf("Escolha a conta de origem e a de destino.");
@@ -67,8 +68,8 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
   }, [onClose]);
 
   async function salvar(ev, banco) {
-    if (somenteLeitura) return;
-    ev.preventDefault();
+    if (barrarEnvioSomenteLeitura(ev, somenteLeitura, () => setAvisoLeitura(true))) return;
+    setAvisoLeitura(false);
     setErro("");
     const txt = String(editando.valor).trim();
     const negativo = txt.startsWith("-");
@@ -166,6 +167,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
                   </div>
                   {ed && (
                     <form onSubmit={(ev) => salvar(ev, c.banco)} style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
+                      <AvisoSomenteLeitura visivel={avisoLeitura} style={{ flexBasis: "100%" }} />
                       <input className="cdc-input mono" autoFocus inputMode="decimal" placeholder="Saldo, ex.: 1.250,00" value={ed.valor} onChange={(e) => setEditando({ ...ed, valor: e.target.value })} style={{ flex: "1 1 130px" }} />
                       <input className="cdc-input mono" type="date" value={ed.data} onChange={(e) => setEditando({ ...ed, data: e.target.value })} style={{ flex: "1 1 130px" }} />
                       <button type="submit" className="cdc-btn-primary" disabled={salvando}>{salvando ? "Salvando..." : "Salvar"}</button>
@@ -227,6 +229,7 @@ export default function SaldoContasDialog({ householdId, user, debts, entries, o
                 </button>
               ) : (
                 <form onSubmit={salvarTransf} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <AvisoSomenteLeitura visivel={avisoLeitura} />
                   <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700 }}>
                     <ArrowLeftRight size={14} /> Transferir entre contas
                   </div>

@@ -41,7 +41,9 @@ function shiftMonth(key, n) {
 // Consulta de um caderno de outra pessoa. Tudo aqui é só leitura: a simulação
 // e a comparação existem apenas na tela. O único passo que grava algo é
 // "Puxar para o meu caderno", que copia os lançamentos escolhidos.
-export default function SharedNotebookView({ user, household, myHousehold, myEntries, myCartoes, addCategory, onClose, onLeave }) {
+export default function SharedNotebookView({ user, household, myHousehold, myEntries = [], myCartoes = [], addCategory, onClose, onLeave }) {
+  const meuNome = myHousehold?.name || "seu caderno";
+  const semMeuCaderno = !myHousehold;
   const somenteLeitura = useSomenteLeitura();
   const [entries, setEntries] = useState([]);
   const [debts, setDebts] = useState([]);
@@ -176,24 +178,24 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   }
 
   async function handlePull() {
-    if (somenteLeitura) return;
+    if (somenteLeitura || semMeuCaderno) return;
     const cartoesExtras = cartoes.filter((c) => selectedCards.has(c.id));
     if (aPuxar.length === 0 && cartoesExtras.length === 0) return;
     const texto = descreve(aPuxar.length, cartoesExtras.length);
-    const ok = await confirmar({ titulo: "Copiar para o seu caderno", mensagem: `Você está copiando ${texto} para "${myHousehold.name}". Isso altera o seu caderno. O caderno "${household.name}" não muda.`, textoConfirmar: "Copiar" });
+    const ok = await confirmar({ titulo: "Copiar para o seu caderno", mensagem: `Você está copiando ${texto} para "${meuNome}". Isso altera o seu caderno. O caderno "${household.name}" não muda.`, textoConfirmar: "Copiar" });
     if (!ok) return;
     const copiou = await copiar(aPuxar, cartoesExtras);
-    if (copiou) setMsg({ ok: true, text: `Pronto: ${texto} copiados para "${myHousehold.name}".` });
+    if (copiou) setMsg({ ok: true, text: `Pronto: ${texto} copiados para "${meuNome}".` });
   }
 
   // Traz tudo de todos os meses e depois tira este caderno da lista.
   async function handleMoverTudo() {
-    if (somenteLeitura) return;
+    if (somenteLeitura || semMeuCaderno) return;
     const lista = entries.filter((e) => !jaPuxados.has(e.id));
     const texto = descreve(lista.length, cartoes.length) || "nada novo";
     const ok = await confirmar({
       titulo: "Mover tudo e sair do compartilhado",
-      mensagem: `Você está movendo tudo de "${household.name}" para "${myHousehold.name}". Serão copiados ${texto}, de todos os meses. Depois disso, "${household.name}" sai da sua lista de compartilhados.`,
+      mensagem: `Você está movendo tudo de "${household.name}" para "${meuNome}". Serão copiados ${texto}, de todos os meses. Depois disso, "${household.name}" sai da sua lista de compartilhados.`,
       textoConfirmar: "Mover tudo",
       perigo: true,
     });
@@ -203,7 +205,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   }
 
   async function copiar(lista, cartoesExtras) {
-    if (somenteLeitura) return;
+    if (somenteLeitura || semMeuCaderno) return false;
     setPulling(true);
     setMsg(null);
     try {
@@ -311,7 +313,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
   return (
     <div>
       <button onClick={onClose} style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "none", cursor: "pointer", color: "var(--ink-soft)", fontSize: 13, fontWeight: 600, padding: 0, marginBottom: 14 }}>
-        <ArrowLeft size={15} /> Voltar para {myHousehold.name}
+        <ArrowLeft size={15} /> Voltar para {meuNome}
       </button>
 
       <div className="cdc-card" style={{ padding: "16px 18px", marginBottom: 18 }}>
@@ -320,6 +322,11 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
         <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 4 }}>
           {ownerName ? `Caderno de ${ownerName}` : "Caderno compartilhado com você"} · somente leitura. O seu caderno só muda quando você puxar algo para ele.
         </div>
+        {semMeuCaderno && (
+          <div role="alert" style={{ fontSize: 13, color: "var(--expense)", lineHeight: 1.55, marginTop: 10 }}>
+            Você ainda não tem um caderno próprio aberto nesta conta, então não dá para puxar ou mover lançamentos para cá agora. Escolha um plano ou resgate um código para criar seu caderno e depois volte a esta consulta.
+          </div>
+        )}
       </div>
 
       {!loading && !loadError && (entries.length > 0 || cartoes.length > 0) && (
@@ -327,12 +334,12 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
           <div style={{ fontSize: 13, flex: "1 1 280px" }}>
             <strong>Este caderno é seu?</strong>
             <div style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 2 }}>
-              Traga os {entries.length} lançamentos e {cartoes.length} {cartoes.length === 1 ? "cartão" : "cartões"} para "{myHousehold.name}" de uma vez e tire este caderno da lista.
+              Traga os {entries.length} lançamentos e {cartoes.length} {cartoes.length === 1 ? "cartão" : "cartões"} para "{meuNome}" de uma vez e tire este caderno da lista.
             </div>
           </div>
           <button
             onClick={handleMoverTudo}
-            disabled={pulling || somenteLeitura}
+            disabled={pulling || somenteLeitura || semMeuCaderno}
             className="cdc-btn"
             style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--ink)", color: "var(--paper)", padding: "10px 16px", fontSize: 13, fontWeight: 600, cursor: pulling ? "default" : "pointer", opacity: pulling ? 0.5 : 1 }}
           >
@@ -375,7 +382,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
               <thead>
                 <tr style={{ color: "var(--ink-soft)", fontSize: 11, textAlign: "right" }}>
                   <th style={{ textAlign: "left", padding: "6px 0", fontWeight: 600 }}></th>
-                  <th style={{ padding: "6px 8px", fontWeight: 600 }}>{myHousehold.name}</th>
+                  <th style={{ padding: "6px 8px", fontWeight: 600 }}>{meuNome}</th>
                   <th style={{ padding: "6px 8px", fontWeight: 600 }}>+ {selecionadosDoMes.length ? "Marcados" : household.name}</th>
                   <th style={{ padding: "6px 0 6px 8px", fontWeight: 700, color: "var(--ink)" }}>= Juntos</th>
                 </tr>
@@ -403,7 +410,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
               <thead>
                 <tr style={{ color: "var(--ink-soft)", fontSize: 11, textAlign: "right" }}>
                   <th style={{ textAlign: "left", padding: "6px 0", fontWeight: 600 }}></th>
-                  <th style={{ padding: "6px 8px", fontWeight: 600 }}>{myHousehold.name}</th>
+                  <th style={{ padding: "6px 8px", fontWeight: 600 }}>{meuNome}</th>
                   <th style={{ padding: "6px 8px", fontWeight: 600 }}>{household.name}</th>
                   <th style={{ padding: "6px 0 6px 8px", fontWeight: 600 }}>Diferença</th>
                 </tr>
@@ -435,7 +442,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
               <div style={{ marginTop: 16 }}>
                 <div style={{ ...sectionTitle, marginBottom: 8 }}>DESPESAS POR CATEGORIA</div>
                 <div style={{ display: "flex", gap: 14, fontSize: 11, color: "var(--ink-soft)", marginBottom: 8 }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, background: "var(--ink)" }} />{myHousehold.name}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, background: "var(--ink)" }} />{meuNome}</span>
                   <span style={{ display: "flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, background: "var(--gold)" }} />{household.name}</span>
                 </div>
                 {cats.map((c) => (
@@ -571,11 +578,11 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
           </div>
           <button
             onClick={handlePull}
-            disabled={somenteLeitura || pulling || nadaParaPuxar}
+            disabled={somenteLeitura || semMeuCaderno || pulling || nadaParaPuxar}
             className="cdc-btn"
             style={{ display: "flex", alignItems: "center", gap: 6, border: "none", background: "var(--ink)", color: "var(--paper)", padding: "10px 16px", fontSize: 13, fontWeight: 600, cursor: pulling || nadaParaPuxar ? "default" : "pointer", opacity: pulling || nadaParaPuxar ? 0.5 : 1 }}
           >
-            <Download size={14} /> {pulling ? "Copiando..." : `Puxar para ${myHousehold.name}`}
+            <Download size={14} /> {pulling ? "Copiando..." : `Puxar para ${meuNome}`}
           </button>
         </div>
         {msg && <div style={{ marginTop: 8, fontSize: 12, color: msg.ok ? "var(--income)" : "var(--expense)" }}>{msg.text}</div>}

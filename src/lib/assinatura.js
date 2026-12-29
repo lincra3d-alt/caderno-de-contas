@@ -277,7 +277,8 @@ export function textoConfirmacaoCortesia(assinante, quantidade, unidade, agora =
   const efeitoReceita = trecho && trecho > agora
     ? `A pessoa tem trecho pago até ${formatarDataHora(trecho)} e continua pagante e na receita até lá; a cortesia é presente depois do trecho pago.`
     : "Não é pagamento: o período de cortesia não entra na receita e não conta como pagante, mesmo se a pessoa já pagou um dia.";
-  return `Você está liberando cortesia de ${textoDuracaoCortesia(quantidade, unidade)} para ${nome}. O acesso fica liberado até ${formatarDataHora(dados.pagoAte)}. ${efeitoReceita} Quem já pagou mantém semestral e anual desbloqueados; quem nunca pagou continua com mensal e trimestral liberados e semestral e anual bloqueados.`;
+  const desbloqueio = assinante?.bloqueado ? " Esta conta está bloqueada e esta cortesia também desbloqueia o acesso." : "";
+  return `Você está liberando cortesia de ${textoDuracaoCortesia(quantidade, unidade)} para ${nome}. O acesso fica liberado até ${formatarDataHora(dados.pagoAte)}. ${efeitoReceita}${desbloqueio} Quem já pagou mantém semestral e anual desbloqueados; quem nunca pagou continua com mensal e trimestral liberados e semestral e anual bloqueados.`;
 }
 
 // Dados que a liberação de pagamento confirmado do painel grava.

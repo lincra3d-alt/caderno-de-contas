@@ -69,8 +69,8 @@ function PlanosDialog({ user, assinante, onClose, renovacao = false, abrirNoCodi
 // código e suporte acessíveis pelo modal. Discreto no começo e mais
 // visível nos últimos 2 dias. Some quando a pessoa paga ou renova e
 // nunca aparece para o administrador.
-export default function AssinaturaBanner({ user, assinante, status, admin }) {
-  const [planosAbertos, setPlanosAbertos] = useState(false);
+export default function AssinaturaBanner({ user, assinante, status, admin, planosAbertosInicial = false }) {
+  const [planosAbertos, setPlanosAbertos] = useState(planosAbertosInicial);
 
   const renovacao = status === "pagante";
   const liberadoSemPagamento = status === "liberado";
@@ -87,8 +87,19 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
       onClose={() => setPlanosAbertos(false)}
     />
   ) : null;
-  if (admin) return dialogoAberto;
-  if (status !== "teste" && !renovacao && !liberadoSemPagamento && !vencido) return dialogoAberto;
+  // O diálogo fica sempre na mesma posição da árvore, com ou sem
+  // banner visível. Antes, quando o banner sumia (código de 30 dias,
+  // cortesia ou pagamento tirando o acesso da janela de aviso), o
+  // diálogo mudava de lugar, o React remontava o formulário de
+  // código e a mensagem de sucesso se perdia.
+  const montar = (banner) => (
+    <>
+      {banner}
+      {dialogoAberto}
+    </>
+  );
+  if (admin) return montar(null);
+  if (status !== "teste" && !renovacao && !liberadoSemPagamento && !vencido) return montar(null);
 
   // Renovação é governada pelo trecho pago, mesmo com presente
   // depois dele. Liberado sem pagamento olha o acesso total.
@@ -99,10 +110,10 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
       : renovacao
         ? diasRestantesTrechoPago(assinante)
         : diasRestantesPlano(assinante);
-  if (!vencido && !dias) return dialogoAberto;
+  if (!vencido && !dias) return montar(null);
   // Quem paga ou está liberado sem pagamento só é avisado na última semana; antes
   // disso, silêncio.
-  if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return dialogoAberto;
+  if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return montar(null);
 
   const urgente = vencido || dias <= 2;
   // Cortesia ou código de minutos/horas: faltando menos de um dia, o
@@ -140,7 +151,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
         ? `Seu teste termina em ${formatarData(assinante.testeAte)}. Escolha um plano para continuar lançando. Depois do teste, o caderno fica em modo só leitura.`
         : `Termina em ${formatarData(assinante.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`;
 
-  return (
+  return montar(
     <div style={{ maxWidth: 1120, margin: "0 auto", width: "100%", padding: "16px clamp(16px, 4vw, 32px) 0", boxSizing: "border-box" }}>
       <div
         role="status"
@@ -187,7 +198,6 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
           </button>
         </span>
       </div>
-      {dialogoAberto}
     </div>
   );
 }

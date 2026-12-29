@@ -41,7 +41,7 @@ export async function enviarCodigoLiberacao(user, codigo, resgatarFn = resgatarC
   };
 }
 
-export function CodigoLiberacao({ user, autoFocus = false }) {
+export function CodigoLiberacao({ user, autoFocus = false, onCodigoResgatado }) {
   const [codigo, setCodigo] = useState("");
   const [resgatando, setResgatando] = useState(false);
   const [erroCodigo, setErroCodigo] = useState(null);
@@ -54,7 +54,12 @@ export function CodigoLiberacao({ user, autoFocus = false }) {
     setResgatando(true);
     try {
       const { mensagem } = await enviarCodigoLiberacao(user, codigo);
-      setSucessoCodigo(mensagem);
+      // Quem chamou pode guardar a mensagem fora desta tela:
+      // resgatar na tela de vencido sem caderno troca para o
+      // caderno e desmonta este formulário, e o sucesso não pode
+      // sumir junto nem aparecer duplicado.
+      if (onCodigoResgatado) onCodigoResgatado(mensagem);
+      else setSucessoCodigo(mensagem);
       setCodigo("");
     } catch (err) {
       console.error(err);
@@ -179,6 +184,7 @@ export default function PlanosPagamento({
   autoFocusCodigo = false,
   planoInicial = null,
   etapaInicial = "planos",
+  onCodigoResgatado,
 }) {
   const jaPagou = pagouDeVerdade(assinante);
   const [planoEscolhido, setPlanoEscolhido] = useState(() => selecionarPlano(planoInicial, jaPagou));
@@ -249,7 +255,7 @@ export default function PlanosPagamento({
             Beneficiário: {BENEFICIARIO_PIX}
           </div>
         </div>
-        {mostrarCodigo && <CodigoLiberacao user={user} />}
+        {mostrarCodigo && <CodigoLiberacao user={user} onCodigoResgatado={onCodigoResgatado} />}
         <SuporteAssinatura />
       </div>
     );
@@ -271,7 +277,7 @@ export default function PlanosPagamento({
       <p style={{ color: "var(--ink-soft)", fontSize: 13, lineHeight: 1.6, margin: "12px 0 0" }}>
         Toque em um plano para ver os dados de pagamento com o valor exato dele.
       </p>
-      {mostrarCodigo && <CodigoLiberacao user={user} autoFocus={autoFocusCodigo} />}
+      {mostrarCodigo && <CodigoLiberacao user={user} autoFocus={autoFocusCodigo} onCodigoResgatado={onCodigoResgatado} />}
       <SuporteAssinatura />
     </div>
   );

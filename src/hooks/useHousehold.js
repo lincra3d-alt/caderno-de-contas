@@ -42,6 +42,35 @@ function activeStorageKey(uid) {
   return `cdc-active-household-${uid}`;
 }
 
+// Decide qual tela aparece enquanto os cadernos carregam. Sem esta
+// decisão central, o primeiro instante da abertura (carregamento
+// ainda não começou e caderno ainda não existe) caía na tela de
+// acesso terminado para qualquer status, inclusive pagante em dia.
+// Erro de carregamento também nunca vira tela de vencido: vira tela
+// de erro com recarregar, qualquer que seja a assinatura.
+export function decidirTelaCadernos({ householdId, carregado, loading, error, status }) {
+  if (householdId) return "caderno";
+  if (!carregado || loading) return "carregando";
+  if (error) return "erro-carregamento";
+  if (status === "vencido") return "vencido-sem-caderno";
+  return "sem-caderno";
+}
+
+// Escolhe o caderno ativo depois de carregar. Caderno compartilhado
+// só fica como principal em modo só leitura, quando a pessoa não tem
+// caderno próprio para abrir. Ao sair do só leitura, volta para o
+// caderno próprio existente ou recém-criado: lançamento novo nunca
+// vai para o caderno de outra pessoa sem escolha explícita dela.
+export function escolherCadernoAtivo({ valid, uid, atual, stored, somenteLeitura }) {
+  const own = valid.filter((h) => h.ownerId === uid);
+  const atualValido = valid.find((h) => h.id === atual);
+  if (atualValido && (somenteLeitura || atualValido.ownerId === uid || own.length === 0)) {
+    return atualValido.id;
+  }
+  if (own.some((h) => h.id === stored)) return stored;
+  return own[0]?.id || valid[0]?.id || null;
+}
+
 // Cada "caderno" (household) tem um dono, uma lista de membros e categorias.
 // Uma pessoa pode pertencer a vários cadernos (um compartilhado com o parceiro,
 // outro só dela, etc). Para entrar num caderno é preciso um convite, que o
@@ -51,25 +80,45 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
   const [activeId, setActiveId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  // Usuário cujos cadernos já foram carregados uma vez. Trocar de
-  // estado de acesso (vencer ou ser liberado com o app aberto) roda o
-  // efeito de novo, mas não pode voltar para "carregando": isso
-  // desmontava o caderno inteiro e a pessoa perdia o texto digitado
-  // e a mensagem de sucesso do resgate de código.
-  const carregadoPara = useRef(null);
+  // Usuário cujos cadernos já terminaram de carregar. Não basta o
+  // loading: no primeiro instante ele ainda pode estar falso e o
+  // caderno ainda não existir, e era daí que vinha a tela de acesso
+  // terminado piscando para todo mundo. Trocar de estado de acesso
+  // (vencer ou ser liberado com o app aberto) roda o efeito de novo,
+  // mas não volta para "carregando" nem apaga o caderno aberto: isso
+  // desmontava a tela e a pessoa perdia o texto digitado e a
+  // mensagem de sucesso do resgate de código.
+  const [carregadoPara, setCarregadoPara] = useState(null);
+  const carregadoRef = useRef(null);
+  const tentativaRef = useRef(0);
+  const [recarga, setRecarga] = useState(0);
+
+  const recarregar = useCallback(() => setRecarga((n) => n + 1), []);
 
   useEffect(() => {
     if (!user) {
-      carregadoPara.current = null;
+      tentativaRef.current += 1;
+      carregadoRef.current = null;
+      setCarregadoPara(null);
       setHouseholds([]);
       setActiveId(null);
+      setError(null);
       setLoading(false);
       return;
     }
 
-    const recargaSilenciosa = carregadoPara.current === user.uid;
+    const tentativa = tentativaRef.current + 1;
+    tentativaRef.current = tentativa;
+    const aindaVale = () => tentativaRef.current === tentativa;
     (async () => {
-      if (!recargaSilenciosa) setLoading(true);
+      // Loading ligado não desmonta caderno já aberto: quem decide a
+      // tela só usa loading quando ainda não há caderno ativo. Sem
+      // caderno, ele impede a tela de vencido de piscar numa nova
+      // tentativa depois de um erro.
+      setLoading(true);
+      // Nova tentativa começa sem o erro anterior. Se der certo, o
+      // erro continua limpo; se falhar, entra o erro desta tentativa.
+      setError(null);
       try {
         const userRef = doc(db, "users", user.uid);
         // Perfil que os outros membros podem ver: só nome e foto. Em
@@ -144,28 +193,39 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
           await setDoc(userRef, { householdIds: arrayUnion(ref.id) }, { merge: true });
           valid.unshift({ id: ref.id, name: "Meu caderno", ownerId: user.uid, members: [user.uid], categories: DEFAULT_CATEGORIES });
         }
+        if (!aindaVale()) return;
         setHouseholds(valid);
-        carregadoPara.current = user.uid;
+        carregadoRef.current = user.uid;
+        setCarregadoPara(user.uid);
+        setError(null);
 
-        const own = valid.filter((h) => h.ownerId === user.uid);
         const stored = localStorage.getItem(activeStorageKey(user.uid));
-        // Na recarga silenciosa, mantém o caderno que já estava aberto
-        // se ele continuar válido, sem pular de tela no vencimento.
+        // Na recarga silenciosa, mantém o caderno próprio que já
+        // estava aberto, sem pular de tela no vencimento. Se o
+        // principal era compartilhado só por falta de caderno
+        // próprio e a pessoa foi liberada, volta para o próprio
+        // existente ou recém-criado nesta mesma carga.
         setActiveId((atual) =>
-          atual && valid.some((h) => h.id === atual)
-            ? atual
-            : own.find((h) => h.id === stored)
-              ? stored
-              : own[0]?.id || valid[0]?.id || null
+          escolherCadernoAtivo({ valid, uid: user.uid, atual, stored, somenteLeitura })
         );
       } catch (err) {
+        if (!aindaVale()) return;
         console.error(err);
+        // Mesmo com erro, o carregamento terminou para este usuário:
+        // a tela certa é a de erro com recarregar, nunca a de vencido.
+        carregadoRef.current = user.uid;
+        setCarregadoPara(user.uid);
         setError("Não foi possível carregar seus cadernos.");
       } finally {
-        setLoading(false);
+        if (aindaVale()) setLoading(false);
       }
     })();
-  }, [user, somenteLeitura]);
+    return () => {
+      // Resposta antiga não sobrescreve estado mais novo quando o
+      // acesso muda ou a pessoa troca de conta no meio da carga.
+      if (tentativaRef.current === tentativa) tentativaRef.current += 1;
+    };
+  }, [user, somenteLeitura, recarga]);
 
   const switchHousehold = useCallback(
     (id) => {
@@ -306,6 +366,7 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
 
   const renameHousehold = useCallback(async (id, name) => {
     if (somenteLeitura) return;
+    if (!households.some((h) => h.id === id && h.ownerId === user?.uid)) return;
     const clean = (name || "").trim();
     if (!clean) return;
     try {
@@ -314,7 +375,7 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
     } catch (err) {
       console.error(err);
     }
-  }, [somenteLeitura]);
+  }, [somenteLeitura, households, user]);
 
   // Tira o caderno da lista local e escolhe outro como ativo.
   const dropLocal = useCallback(
@@ -408,7 +469,7 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
       if (somenteLeitura) return;
       const clean = name.trim();
       const active = households.find((h) => h.id === activeId);
-      if (!clean || !active) return;
+      if (!clean || !active || active.ownerId !== user?.uid) return;
       if (active.categories.some((c) => c.toLowerCase() === clean.toLowerCase())) return;
       try {
         await updateDoc(doc(db, "households", activeId), {
@@ -421,7 +482,7 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
         console.error(err);
       }
     },
-    [households, activeId, somenteLeitura]
+    [households, activeId, somenteLeitura, user]
   );
 
   // Regra de categoria: "posto ipiranga" -> Transporte. Fica no caderno.
@@ -429,6 +490,7 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
     async (chave, categoria) => {
       if (somenteLeitura) return;
       if (!activeId || !chave || !categoria) return;
+      if (!households.some((h) => h.id === activeId && h.ownerId === user?.uid)) return;
       try {
         await updateDoc(doc(db, "households", activeId), new FieldPath("regras", chave), categoria);
         setHouseholds((prev) =>
@@ -438,7 +500,7 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
         console.error(err);
       }
     },
-    [activeId, somenteLeitura]
+    [activeId, somenteLeitura, households, user]
   );
 
   const active = households.find((h) => h.id === activeId);
@@ -454,7 +516,9 @@ export function useHousehold(user, { somenteLeitura = false } = {}) {
     regras: active?.regras || {},
     saveRule,
     loading,
+    carregado: Boolean(user && carregadoPara === user.uid),
     error,
+    recarregar,
     switchHousehold,
     createHousehold,
     renameHousehold,

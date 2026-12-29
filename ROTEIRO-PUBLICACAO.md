@@ -214,6 +214,61 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       pelo banner e conferir que a mensagem de sucesso continua
       visível depois da liberação. Conta vencida sem caderno próprio
       vê a tela com planos, código e suporte, sem tela em branco.
+- [ ] Repetir na prévia depois da correção de 29/12/2026 dos quatro
+      pontos e da varredura de pontas, sem tocar em lançamento real
+      sem conferir antes:
+      1. Abrir o app logado em cada estado que der para preparar com
+         a conta de teste e com a conta pessoal: teste, vencido,
+         liberado por cortesia, liberado por código e pagante. Em
+         nenhum deles a tela "Seu período de acesso terminou" pode
+         piscar na abertura. Com a internet desligada ou instável,
+         pagante, pessoa em teste e vencido sem caderno aberto têm
+         que ver "Não foi possível carregar seus cadernos", com botão
+         Recarregar, sem planos e sem pedido de pagamento. Religar a
+         internet, tocar em Recarregar e confirmar que o caderno
+         abre e o erro some.
+      2. Com a conta de teste perto do fim do acesso, abrir Planos,
+         resgatar código de 6 dias e conferir a mensagem de sucesso.
+         Repetir com código de 30 dias: o banner some porque o acesso
+         sai da janela de aviso, mas o modal continua aberto, o campo
+         não volta vazio por remontagem e a mensagem de sucesso
+         continua visível. Repetir a liberação que tira o banner por
+         cortesia ou pagamento do painel com o modal aberto.
+      3. Deixar poucos minutos de teste na conta de teste, abrir um
+         formulário de cada tipo e digitar texto antes de vencer:
+         detalhe do lançamento, novo cartão, editar cartão, saldo da
+         conta, transferência, empréstimo, saldo devedor, cofrinho,
+         mover cofrinho, convite, salário, lançamento rápido e
+         formulário completo. Depois do vencimento, tocar em Salvar
+         ou enviar: a página não recarrega, o texto continua e aparece
+         o aviso de que nada foi salvo por causa do modo só leitura.
+         Conferir que código, PIN de desbloqueio e dica ao suporte
+         continuam funcionando e não são barrados por esse aviso.
+      4. Com uma conta de teste vencida que só tenha caderno
+         compartilhado, confirmar que ela abre o compartilhado só
+         para consulta, vê nome, membros e configurações sem ação de
+         dono, e que puxar ou mover fica indisponível com explicação.
+         Liberar essa conta com o app aberto, por código, cortesia ou
+         pagamento: ela volta sozinha para o caderno próprio criado
+         nesse momento. Lançar um valor de teste e conferir que ele
+         entrou no caderno próprio, nunca no compartilhado. Se a
+         criação do próprio falhar, a tela tem que manter o
+         compartilhado só para consulta, com aviso e Recarregar.
+      5. Varredura de estados: estranho na landing confere preços e
+         prazos; cadastro novo nasce em teste; teste perto do fim e
+         pagante perto de renovar veem aviso verdadeiro; vencido lê
+         tudo e exporta CSV sem gravar; bloqueado não vê dados e
+         código não desbloqueia; ex-pagante vencido mantém semestral
+         e anual desbloqueados; cortesia e código somam depois do
+         trecho pago sem tirar pagante da receita antes da hora;
+         administrador fica fora dos totais e da receita; conta
+         pessoal do Junior é liberada só por cortesia personalizada,
+         nunca como pagamento. No painel, prévia de cortesia com
+         trecho pago vigente diz que a receita continua até o fim do
+         trecho, e modal de pagamento ou cortesia para conta
+         bloqueada avisa que também desbloqueia. Toda exclusão pede
+         confirmação e toda ação do administrador abre modal antes
+         de gravar, com histórico registrado depois.
 - [ ] Link público de parcelas: compartilhar uma compra parcelada,
       abrir o link sem login e confirmar que mostra parcelas/itens.
       Link antigo (sem expiração) continua abrindo; link novo expira

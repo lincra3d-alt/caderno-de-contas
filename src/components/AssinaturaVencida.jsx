@@ -11,13 +11,15 @@ import { VersaoRodape } from "./SobreApp";
 // desbloqueia; vencido sem caderno próprio não tem o que ver em
 // modo só leitura; falha ao conferir a assinatura e assinatura
 // excluída com o app aberto não prometem leitura que não existe.
-export default function AssinaturaVencida({ user, assinante, status, error, semCaderno = false }) {
+export default function AssinaturaVencida({ user, assinante, status, error, semCaderno = false, erroCarregamento = false, onRecarregar, onCodigoResgatado }) {
   const bloqueado = status === "bloqueado";
   const restrito = status === "restrito";
   const semCadastro = status === "sem-cadastro";
-  const falha = Boolean(error) && !bloqueado && !semCaderno;
+  const falha = Boolean(error) && !bloqueado && !semCaderno && !erroCarregamento;
   const vencidoSemCaderno = semCaderno && status === "vencido";
-  const titulo = restrito
+  const titulo = erroCarregamento
+    ? "Não foi possível carregar seus cadernos"
+    : restrito
     ? "Esta página é só para o administrador"
     : bloqueado
     ? "Seu acesso está bloqueado"
@@ -28,7 +30,9 @@ export default function AssinaturaVencida({ user, assinante, status, error, semC
         : vencidoSemCaderno
           ? "Seu período de acesso terminou"
           : "Seu período de acesso terminou";
-  const texto = restrito
+  const texto = erroCarregamento
+    ? "Aconteceu uma falha ao carregar seus cadernos, então eles não abriram agora. Isso não quer dizer que seu acesso terminou e não é preciso pagar de novo. Seus dados continuam guardados. Toque em recarregar para tentar outra vez e, se continuar, fale com o suporte."
+    : restrito
     ? "Sua conta não tem acesso ao painel do administrador. Volte para o seu caderno ou fale com o suporte se isso não era esperado."
     : bloqueado
     ? "Conta bloqueada só o suporte regulariza. Código de liberação é para acesso vencido e não desbloqueia esta conta. Seus dados continuam guardados."
@@ -37,11 +41,11 @@ export default function AssinaturaVencida({ user, assinante, status, error, semC
       : semCadastro
         ? "Não encontramos uma assinatura ativa para esta conta. Ela pode ter sido excluída pelo suporte. Saia e entre de novo para começar um cadastro novo, ou fale com o suporte se isso não era esperado."
         : vencidoSemCaderno
-          ? "Seu acesso terminou antes de você abrir um caderno, então ainda não há lançamentos para ver. Escolha um plano e pague via Pix, ou resgate um código de liberação, para criar seu caderno e começar a lançar."
+          ? "Seu acesso terminou e não há um caderno disponível para abrir em modo só leitura nesta conta. Escolha um plano e pague via Pix, ou resgate um código de liberação, para criar seu caderno e começar a lançar."
           : semCaderno
-            ? "Ainda não há um caderno para abrir nesta conta. Escolha um plano e pague via Pix, ou resgate um código de liberação, para criar seu caderno e começar a lançar."
+            ? "Não há um caderno disponível para abrir nesta conta agora. Recarregue para tentar de novo e, se continuar, fale com o suporte."
             : "Seus dados continuam guardados. Para voltar a lançar, escolha um plano e pague via Pix, ou resgate um código de liberação.";
-  const mostrarPlanos = !bloqueado && !restrito && !falha && !semCadastro;
+  const mostrarPlanos = !bloqueado && !restrito && !falha && !semCadastro && !erroCarregamento && !(semCaderno && status !== "vencido");
 
   return (
     <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", padding: "32px 18px" }}>
@@ -64,7 +68,7 @@ export default function AssinaturaVencida({ user, assinante, status, error, semC
           <p style={{ color: "var(--ink-soft)", fontSize: 16, lineHeight: 1.65, margin: "0 0 8px" }}>
             {texto}
           </p>
-          {(assinante?.pagoAte || assinante?.testeAte) && !bloqueado && (
+          {(assinante?.pagoAte || assinante?.testeAte) && !bloqueado && !erroCarregamento && (
             <p style={{ color: "var(--ink-faint)", fontSize: 13, margin: "0 0 24px" }}>
               {assinante?.pagoAte
                 ? `Acesso encerrado em ${formatarData(assinante.pagoAte)}`
@@ -72,17 +76,17 @@ export default function AssinaturaVencida({ user, assinante, status, error, semC
               · conta {user?.email}
             </p>
           )}
-          {error && !falha && <p style={{ color: "var(--expense)", fontSize: 14 }}>{error}</p>}
+          {error && !falha && !erroCarregamento && <p style={{ color: "var(--expense)", fontSize: 14 }}>{error}</p>}
 
           {mostrarPlanos && (
             <div style={{ marginTop: 24 }}>
-              <PlanosPagamento user={user} assinante={assinante} mostrarCodigo />
+              <PlanosPagamento user={user} assinante={assinante} mostrarCodigo onCodigoResgatado={onCodigoResgatado} />
             </div>
           )}
-          {(falha || semCadastro) && (
+          {(falha || semCadastro || erroCarregamento || (semCaderno && status !== "vencido")) && (
             <div style={{ marginTop: 24 }}>
-              <button type="button" className="cdc-btn-primary" onClick={() => window.location.reload()} style={{ padding: "10px 16px", fontWeight: 700 }}>
-                Recarregar a página
+              <button type="button" className="cdc-btn-primary" onClick={() => (onRecarregar ? onRecarregar() : window.location.reload())} style={{ padding: "10px 16px", fontWeight: 700 }}>
+                Recarregar
               </button>
             </div>
           )}
