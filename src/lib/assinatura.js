@@ -13,11 +13,10 @@ export const PRECO_ANUAL = 99.9;
 // Catálogo único dos planos vendáveis, usado na tela de planos, na
 // landing, no banner, nas configurações e no painel do administrador.
 // Trimestral é 2,5 meses de mensal por 90 dias e semestral é 5 meses
-// de mensal por 180 dias. O desconto proporcional dos três planos
-// longos é praticamente o mesmo do anual, então trimestral,
-// semestral e anual só desbloqueiam depois do primeiro mês pago:
-// liberar o desconto desde o início esvaziaria a regra do anual.
-// Quem entra paga o mensal primeiro e depois escolhe o prazo.
+// de mensal por 180 dias. Mensal e trimestral são liberados desde o
+// início, inclusive para quem nunca pagou. Semestral e anual só
+// desbloqueiam depois do primeiro mês pago, como recompensa de quem
+// continua.
 export const PLANOS_ASSINATURA = [
   { id: "mensal", nome: "Mensal", preco: PRECO_MENSAL, dias: 30, meses: 1, periodo: "/mês", descricao: "30 dias de acesso após a confirmação do pagamento." },
   { id: "trimestral", nome: "Trimestral", preco: PRECO_TRIMESTRAL, dias: 90, meses: 3, periodo: "/3 meses", descricao: "90 dias de acesso após a confirmação. Você paga 2 meses e meio e usa 3." },
@@ -34,10 +33,12 @@ export function nomePlanoAssinatura(planoId) {
   return planoAssinaturaPorId(planoId)?.nome.toLowerCase() || planoId || "mensal";
 }
 
-// Mensal é a porta de entrada. Os planos com desconto, trimestral,
-// semestral e anual, só são pagáveis depois do primeiro mês pago.
+// Mensal e trimestral são liberados desde o início. Semestral e
+// anual só são pagáveis depois do primeiro mês pago. A trava é só da
+// vitrine para o cliente: o administrador libera qualquer plano pelo
+// painel, para qualquer pessoa.
 export function planoPagavel(planoId, jaPagou) {
-  if (planoId === "mensal") return true;
+  if (planoId === "mensal" || planoId === "trimestral") return true;
   if (PLANOS_PAGOS.includes(planoId)) return Boolean(jaPagou);
   return false;
 }
@@ -103,10 +104,11 @@ export function paraData(valor) {
 
 // Dois conceitos separados, que antes se confundiam num campo só:
 //
-// 1. "Já pagou alguma vez" (pagouDeVerdade): governa o desbloqueio do
-//    plano anual. É gravado pelo painel ao liberar um pagamento
-//    confirmado e preservado em cortesia e resgate de código, então
-//    quem já pagou um dia continua com os planos com desconto desbloqueados mesmo
+// 1. "Já pagou alguma vez" (pagouDeVerdade): governa o desbloqueio
+//    dos planos semestral e anual. É gravado pelo painel ao liberar
+//    um pagamento confirmado e preservado em cortesia e resgate de
+//    código, então quem já pagou um dia continua com semestral e
+//    anual desbloqueados mesmo
 //    durante um período de cortesia ou de código. Cadastros antigos,
 //    sem o campo: pagoAte sem ultimoCodigo indica liberação pelo
 //    painel (pagamento); com ultimoCodigo, a última liberação foi por
@@ -238,8 +240,8 @@ export function textoDuracaoCortesia(quantidade, unidade) {
 // plano pago em dia continua pagante e na receita até o trecho pago
 // acabar, e a cortesia é o presente depois dele. Quem não tem trecho
 // pago vigente fica liberado por cortesia, fora da receita.
-// pagouDeVerdade é preservado, então quem já pagou mantém o anual
-// desbloqueado. Não inventa ultimoCodigo.
+// pagouDeVerdade é preservado, então quem já pagou mantém semestral
+// e anual desbloqueados. Não inventa ultimoCodigo.
 export function dadosCortesiaDuracao(assinante, minutos, agora = new Date()) {
   const base = baseLiberacao(assinante, agora);
   const trecho = trechoPagoAte(assinante);
@@ -265,7 +267,7 @@ export function dadosCortesia(assinante, dias, agora = new Date()) {
 // dois casos: com trecho pago vigente, a pessoa continua pagante e
 // na receita até o trecho pago acabar e a cortesia é presente depois
 // dele; sem trecho pago, fica liberada sem pagamento e fora da
-// receita. Cortesia não desbloqueia os planos com desconto de quem nunca pagou.
+// receita. Cortesia não desbloqueia semestral e anual de quem nunca pagou.
 export function textoConfirmacaoCortesia(assinante, quantidade, unidade, agora = new Date()) {
   const validacao = validarCortesiaPersonalizada(quantidade, unidade);
   const nome = assinante?.nome || assinante?.email || "esta conta";
@@ -275,7 +277,7 @@ export function textoConfirmacaoCortesia(assinante, quantidade, unidade, agora =
   const efeitoReceita = trecho && trecho > agora
     ? `A pessoa tem trecho pago até ${formatarDataHora(trecho)} e continua pagante e na receita até lá; a cortesia é presente depois do trecho pago.`
     : "Não é pagamento: o período de cortesia não entra na receita e não conta como pagante, mesmo se a pessoa já pagou um dia.";
-  return `Você está liberando cortesia de ${textoDuracaoCortesia(quantidade, unidade)} para ${nome}. O acesso fica liberado até ${formatarDataHora(dados.pagoAte)}. ${efeitoReceita} Quem já pagou mantém os planos com desconto desbloqueados; quem nunca pagou continua sem desbloquear.`;
+  return `Você está liberando cortesia de ${textoDuracaoCortesia(quantidade, unidade)} para ${nome}. O acesso fica liberado até ${formatarDataHora(dados.pagoAte)}. ${efeitoReceita} Quem já pagou mantém semestral e anual desbloqueados; quem nunca pagou continua com mensal e trimestral liberados e semestral e anual bloqueados.`;
 }
 
 // Dados que a liberação de pagamento confirmado do painel grava.
@@ -292,7 +294,7 @@ export function textoConfirmacaoCortesia(assinante, quantidade, unidade, agora =
 //   teste que restavam, e o trecho pago cobre o acesso liberado.
 // - vencido: soma de hoje.
 // É a única ação que marca quem já pagou alguma vez, desbloqueando
-// o anual.
+// semestral e anual.
 export function dadosPagamento(assinante, dias, agora = new Date(), planoId = null) {
   const base = baseLiberacao(assinante, agora);
   const total = new Date(base.getTime() + dias * 24 * 60 * 60 * 1000);
@@ -320,7 +322,7 @@ export function dadosPagamento(assinante, dias, agora = new Date(), planoId = nu
 // tem plano pago em dia continua pagante e na receita, e o código é
 // presente depois do trecho pago. Sem trecho pago vigente, fica
 // liberado por código, fora da receita. pagouDeVerdade é preservado
-// para os planos com desconto continuarem desbloqueados para quem já pagou.
+// para semestral e anual continuarem desbloqueados para quem já pagou.
 export function dadosCodigo(assinante, dias, codigo, agora = new Date()) {
   const base = baseLiberacao(assinante, agora);
   const trecho = trechoPagoAte(assinante);
@@ -502,7 +504,7 @@ export function textoConfirmacaoEdicaoTeste(assinante, { quantidade, unidade, en
   } else {
     efeito = "Sem outro acesso vigente, a pessoa entra no caderno em modo só leitura: vê tudo, mas não lança, edita nem exclui nada até escolher um plano ou resgatar código de liberação.";
   }
-  return `${textoNovo} ${textoAtual} ${efeito} Vale só para esta conta: o teste padrão de ${DIAS_TESTE} dias dos cadastros novos continua igual e nenhuma outra conta muda. Não é pagamento, não entra na receita e não mexe em trecho pago, cortesia, código nem no desbloqueio dos planos com desconto de quem já pagou. A edição fica registrada no histórico.`;
+  return `${textoNovo} ${textoAtual} ${efeito} Vale só para esta conta: o teste padrão de ${DIAS_TESTE} dias dos cadastros novos continua igual e nenhuma outra conta muda. Não é pagamento, não entra na receita e não mexe em trecho pago, cortesia, código nem no desbloqueio do semestral e do anual de quem já pagou. A edição fica registrada no histórico.`;
 }
 
 // Dias inteiros que faltam até uma data, arredondando para cima:

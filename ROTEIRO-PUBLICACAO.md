@@ -1,8 +1,9 @@
 # Roteiro de publicação do pacote de venda
 
 Checklist ordenado para publicar o pacote de venda do Caderno de Contas
-(teste de 7 dias, mensal R$ 9,90, trimestral R$ 24,75, semestral
-R$ 49,50 e anual R$ 99,90 com desconto após o primeiro mês pago, Pix
+(teste de 7 dias, mensal R$ 9,90 e trimestral R$ 24,75 liberados
+desde o início, semestral R$ 49,50 e anual R$ 99,90 liberados após
+o primeiro mês pago, Pix
 manual, painel do administrador, código de liberação, PIN e modo só
 leitura no vencimento).
 
@@ -33,11 +34,13 @@ Estado conhecido em 29/12/2026:
   então quem tem plano pago em dia continua pagante e na receita até
   o trecho pago acabar, e o presente fica depois dele. Quando só
   resta presente, a pessoa sai da receita. Não é mais preciso evitar
-  cortesia ou código em cliente pagante em dia. "Já pagou alguma vez"
-  (`pagouDeVerdade`) continua governando o desbloqueio dos planos
-  com desconto: trimestral, semestral e anual só são pagáveis depois
-  do primeiro mês pago, porque o desconto proporcional dos três é
-  praticamente o mesmo e liberar desde o início esvaziaria a regra.
+  cortesia ou código em cliente pagante em dia. Mensal e trimestral
+  são liberados desde o início, inclusive para quem nunca pagou.
+  "Já pagou alguma vez" (`pagouDeVerdade`) governa só o desbloqueio
+  do semestral e do anual, pagáveis depois do primeiro mês pago,
+  como recompensa de quem continua. A trava é só da vitrine para o
+  cliente: o administrador libera qualquer plano pelo painel, para
+  qualquer pessoa, com modal e histórico.
 - O **histórico de assinatura** por pessoa (cadastro, pagamento,
   cortesia, código gerado e resgatado, bloqueio, desbloqueio e
   exclusão da assinatura) fica na coleção `historicoAssinatura`, fora
@@ -182,8 +185,11 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       inteiro), enviar o comprovante para o suporte informando o
       e-mail da conta e liberar o plano mensal pelo painel. O modo só
       leitura tem que sair sozinho, sem sair e entrar, e o aviso de
-      renovação só pode aparecer na última semana. Depois do primeiro
-      mês pago, conferir que trimestral, semestral e anual
+      renovação só pode aparecer na última semana. Antes de pagar,
+      conferir com uma conta que nunca pagou que mensal e trimestral
+      estão abertos com o Pix travado de R$ 9,90 e R$ 24,75 e que
+      semestral e anual aparecem com cadeado, sem abrir pagamento.
+      Depois do primeiro mês pago, conferir que semestral e anual
       desbloqueiam com o valor travado de cada plano, e liberar um
       trimestral e um semestral pelo painel conferindo dias, valor de
       referência, histórico e receita.

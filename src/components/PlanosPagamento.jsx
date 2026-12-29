@@ -14,14 +14,14 @@ import {
 import { mensagemErroCodigo, normalizarCodigo, resgatarCodigo } from "../lib/codigos";
 import { formatBRL } from "../lib/theme";
 
-// Planos vendáveis, do catálogo único em lib/assinatura.js. Mensal é
-// a porta de entrada; trimestral, semestral e anual têm desconto e só
-// são pagáveis depois do primeiro mês pago, com cadeado antes disso.
+// Planos vendáveis, do catálogo único em lib/assinatura.js. Mensal e
+// trimestral são liberados desde o início; semestral e anual só são
+// pagáveis depois do primeiro mês pago, com cadeado antes disso.
 export const PLANOS = PLANOS_ASSINATURA;
 export { planoPagavel };
 
 // Seleção de plano: devolve o plano escolhido ou null quando ele não
-// pode ser pago por esta conta (plano com desconto de quem nunca pagou).
+// pode ser pago por esta conta (semestral ou anual de quem nunca pagou).
 export function selecionarPlano(planoId, jaPagou) {
   return planoPagavel(planoId, jaPagou) ? planoId : null;
 }
@@ -157,7 +157,7 @@ function CardPlano({ plano, jaPagou, escolhido, onEscolher }) {
       </span>
       <span style={{ display: "block", color: "var(--ink-soft)", fontSize: 13, lineHeight: 1.6, marginTop: 6 }}>
         {bloqueado
-          ? `${plano.descricao} Esse plano com desconto é liberado após o primeiro mês pago, como recompensa de quem continua.`
+          ? `${plano.descricao} Esse plano é liberado após o primeiro mês pago, como recompensa de quem continua. Mensal e trimestral já estão liberados.`
           : plano.descricao}
       </span>
       {!bloqueado && (

@@ -643,9 +643,9 @@ export default function LandingPage() {
             <article className="lp-price">
               <div style={{ fontWeight: 800 }}>Trimestral</div>
               <div className="lp-price-value">R$ 24,75<span style={{ fontSize: 15, color: "var(--ink-soft)", fontWeight: 600 }}>/3 meses</span></div>
-              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado após o primeiro mês pago. Você paga 2 meses e meio e usa 3: R$ 24,75 em vez de R$ 29,70.</div>
+              <div style={{ color: "var(--ink-soft)", fontSize: 14 }}>Liberado desde o início, já no fim do teste. Você paga 2 meses e meio e usa 3: R$ 24,75 em vez de R$ 29,70.</div>
               <ul>
-                <li><BadgeCheck size={17} color="var(--teal)" /> Recompensa de quem continua</li>
+                <li><BadgeCheck size={17} color="var(--teal)" /> Liberado desde o início</li>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Todos os recursos liberados</li>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Aviso uma semana antes da renovação</li>
                 <li><BadgeCheck size={17} color="var(--teal)" /> Pagamento único via Pix</li>
@@ -696,7 +696,7 @@ export default function LandingPage() {
             </details>
             <details>
               <summary>Como eu pago depois do teste?</summary>
-              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, o plano mensal custa R$ 9,90. Após o primeiro mês pago, os planos com desconto são desbloqueados como recompensa de quem continua: trimestral de R$ 24,75 por 3 meses, semestral de R$ 49,50 por 6 meses e anual de R$ 99,90 por 12 meses, com 2 meses grátis no anual em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado {PRAZO_LIBERACAO} após o envio. Quem já assina também é avisado dentro do app uma semana antes de o plano vencer, para renovar sem interrupção.</p>
+              <p>O pagamento é via Pix e não há cobrança automática. Depois do teste, você escolhe o mensal de R$ 9,90 ou o trimestral de R$ 24,75 por 3 meses, liberados desde o início. Após o primeiro mês pago, o semestral de R$ 49,50 por 6 meses e o anual de R$ 99,90 por 12 meses são desbloqueados como recompensa de quem continua, com 2 meses grátis no anual em relação a pagar mês a mês. Depois de pagar, você envia o comprovante ao suporte informando o e-mail da conta e o acesso é liberado {PRAZO_LIBERACAO} após o envio. Quem já assina também é avisado dentro do app uma semana antes de o plano vencer, para renovar sem interrupção.</p>
             </details>
             <details>
               <summary>O que acontece se meu plano vencer?</summary>

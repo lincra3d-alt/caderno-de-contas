@@ -72,8 +72,8 @@ export function statusCodigo(codigo, agora = new Date()) {
 // trecho pago, então quem tem plano pago em dia continua pagante e
 // na receita, e o código é presente depois do trecho pago. Sem
 // trecho pago vigente, fica liberado por código, fora da receita.
-// pagouDeVerdade é preservado para os planos com desconto continuarem desbloqueados
-// para quem já pagou. As regras do Firestore conferem a consistência
+// pagouDeVerdade é preservado para semestral e anual continuarem
+// desbloqueados para quem já pagou. As regras do Firestore conferem a consistência
 // dos documentos na mesma transação, incluindo o histórico.
 export async function resgatarCodigo(user, texto) {
   const codigo = normalizarCodigo(texto);

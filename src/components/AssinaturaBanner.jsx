@@ -112,7 +112,7 @@ export default function AssinaturaBanner({ user, assinante, status, admin }) {
         : `Você está no teste grátis, faltam ${dias} dias`;
   const presenteDepois = renovacao && temPresenteAposPago(assinante);
   const detalhe = vencido
-    ? `${TEXTO_SOMENTE_LEITURA} Planos: mensal ${formatBRL(PRECO_MENSAL)}, trimestral ${formatBRL(PRECO_TRIMESTRAL)}, semestral ${formatBRL(PRECO_SEMESTRAL)} e anual ${formatBRL(PRECO_ANUAL)}, com os planos com desconto liberados após o primeiro mês pago. Fale com o suporte em ${EMAIL_SUPORTE} se precisar de ajuda.`
+    ? `${TEXTO_SOMENTE_LEITURA} Planos: mensal ${formatBRL(PRECO_MENSAL)}, trimestral ${formatBRL(PRECO_TRIMESTRAL)}, semestral ${formatBRL(PRECO_SEMESTRAL)} e anual ${formatBRL(PRECO_ANUAL)}, com mensal e trimestral liberados desde o início e semestral e anual liberados após o primeiro mês pago. Fale com o suporte em ${EMAIL_SUPORTE} se precisar de ajuda.`
     : renovacao
       ? presenteDepois
       ? `Seu trecho pago vence em ${formatarData(trechoPagoAte(assinante))}. Depois, seu acesso continua liberado até ${formatarTerminoAcesso(assinante.pagoAte)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}. Renove para continuar como pagante sem interrupção.`
@@ -209,15 +209,15 @@ export function PlanoAtual({ user, assinante, status, admin }) {
     titulo = origemLiberacao(assinante) === "cortesia" ? "Acesso liberado por cortesia" : "Acesso liberado";
     detalhe = pagouDeVerdade(assinante)
       ? `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}, o trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, o semestral de ${formatBRL(PRECO_SEMESTRAL)} ou o anual de ${formatBRL(PRECO_ANUAL)}, que já estão desbloqueados para você.`
-      : `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e os planos com desconto, trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)}, são liberados após o primeiro mês pago.`;
+      : `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e o trimestral é ${formatBRL(PRECO_TRIMESTRAL)}, liberados desde o início. Semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)} são liberados após o primeiro mês pago.`;
   } else if (status === "teste") {
     titulo = "Teste grátis";
     detalhe = dias
-      ? `${dias === 1 ? "Falta 1 dia" : `Faltam ${dias} dias`} · termina em ${formatarData(assinante?.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e os planos com desconto, trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)}, são liberados após o primeiro mês pago.`
+      ? `${dias === 1 ? "Falta 1 dia" : `Faltam ${dias} dias`} · termina em ${formatarData(assinante?.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e o trimestral é ${formatBRL(PRECO_TRIMESTRAL)}, liberados desde o início. Semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)} são liberados após o primeiro mês pago.`
       : `Termina em ${formatarData(assinante?.testeAte)}.`;
   } else if (status === "vencido") {
     titulo = "Modo só leitura";
-    detalhe = `${TEXTO_SOMENTE_LEITURA} Mensal ${formatBRL(PRECO_MENSAL)}, trimestral ${formatBRL(PRECO_TRIMESTRAL)}, semestral ${formatBRL(PRECO_SEMESTRAL)} e anual ${formatBRL(PRECO_ANUAL)}, com os planos com desconto liberados após o primeiro mês pago.`;
+    detalhe = `${TEXTO_SOMENTE_LEITURA} Mensal ${formatBRL(PRECO_MENSAL)}, trimestral ${formatBRL(PRECO_TRIMESTRAL)}, semestral ${formatBRL(PRECO_SEMESTRAL)} e anual ${formatBRL(PRECO_ANUAL)}, com mensal e trimestral liberados desde o início e semestral e anual liberados após o primeiro mês pago.`;
   } else if (status === "bloqueado") {
     titulo = "Acesso bloqueado";
     detalhe = `Fale com o suporte em ${EMAIL_SUPORTE} para regularizar.`;
