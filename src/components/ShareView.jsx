@@ -82,7 +82,7 @@ export default function ShareView({ id }) {
       </div>
       <div className="cdc-perf" />
 
-      <div style={{ maxWidth: 480, margin: "0 auto", padding: "28px 24px 60px" }}>
+      <div style={{ maxWidth: 480, margin: "0 auto", padding: "28px 24px 96px" }}>
         <div
           style={{
             border: `1px solid ${done ? "var(--income)" : "var(--gold)"}`,

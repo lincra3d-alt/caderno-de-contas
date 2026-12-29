@@ -576,7 +576,7 @@ export default function SharedNotebookView({ user, household, myHousehold, myEnt
         )}
       </div>
 
-      <div className="cdc-card" style={{ padding: "14px 18px", marginBottom: 18, position: "sticky", bottom: 12, boxShadow: "0 4px 18px rgba(27,42,61,0.12)" }}>
+      <div className="cdc-card cdc-sticky-actions" style={{ padding: "14px 18px", marginBottom: 18, boxShadow: "0 4px 18px rgba(27,42,61,0.12)" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
           <div style={{ fontSize: 13 }}>
             {nadaParaPuxar ? (

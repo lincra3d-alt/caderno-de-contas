@@ -331,7 +331,7 @@ export function PinBanner({ user, temPin, onMudou }) {
   if (dispensado && !aberto) return null;
 
   return (
-    <div style={{ ...theme, position: "fixed", right: 16, bottom: 16, zIndex: 60, maxWidth: 360, width: "calc(100vw - 32px)" }}>
+    <div className="cdc-pin-banner" style={{ ...theme, zIndex: 60 }}>
       <div className="cdc-card" style={{ padding: 16, borderRadius: 16, boxShadow: "0 12px 32px rgba(26,35,50,0.18)" }}>
         <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
           <ShieldCheck size={20} color="var(--teal)" style={{ flexShrink: 0, marginTop: 2 }} />

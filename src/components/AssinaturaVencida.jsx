@@ -48,7 +48,7 @@ export default function AssinaturaVencida({ user, assinante, status, error, semC
   const mostrarPlanos = !bloqueado && !restrito && !falha && !semCadastro && !erroCarregamento && !(semCaderno && status !== "vencido");
 
   return (
-    <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", padding: "32px 18px" }}>
+    <div style={{ ...theme, minHeight: "100vh", background: "var(--paper)", color: "var(--ink)", fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif", padding: "32px 18px 96px" }}>
       <style>{globalStyle}</style>
       <main style={{ maxWidth: 680, margin: "0 auto" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 28 }}>

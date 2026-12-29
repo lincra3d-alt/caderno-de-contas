@@ -150,6 +150,25 @@ regras completas entram logo em seguida fechando o acesso no banco.
       lançamento nenhum sem conferir antes o que é.
 - [ ] Conferir o site atual com a conta pessoal: caderno carrega,
       salva um lançamento e o aviso de plano aparece certo.
+- [ ] Desligar o selo **Powered by Netlify** no projeto publicado:
+      na Netlify, abrir o projeto do Caderno de Contas e entrar em
+      **Project configuration > General > Powered by Netlify badge**.
+      Desmarcar **Show the badge on this project**, salvar e abrir o
+      site em janela anônima para conferir. A mudança vale na próxima
+      requisição, sem nova publicação. Se a opção estiver bloqueada,
+      a documentação da Netlify informa que equipes Free criadas a
+      partir de 30/10/2026 precisam de plano Personal ou Pro para
+      desligar o selo; equipes Free anteriores podem desligar. Não
+      esconder o selo por CSS ou JavaScript. Enquanto ele estiver
+      ligado, o app reserva espaço inferior para navegação, convite
+      de PIN, ações fixas e modais não ficarem cobertos.
+- [ ] Depois de desligar o selo e publicar a reserva de espaço,
+      conferir no celular e no desktop: página inicial, caderno,
+      navegação inferior, convite de PIN com **Cadastrar PIN** e
+      **Agora não**, modal de planos, detalhe do lançamento, painel
+      do administrador e fim das páginas com formulários. Nenhum
+      botão, campo ou aviso pode ficar coberto no canto inferior
+      direito.
 
 ## Teste de cliente novo (antes de divulgar)
 
