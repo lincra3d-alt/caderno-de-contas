@@ -142,7 +142,7 @@ export function useAssinatura(user) {
       if (novoVencimento && novoVencimento > vencimento) {
         // O efeito roda de novo pelo setAgora e agenda o novo prazo.
       }
-    }, Math.min(restante + 250, TETO));
+    }, Math.min(restante, TETO));
     return () => clearTimeout(timer);
   }, [user, assinante, agora]);
 

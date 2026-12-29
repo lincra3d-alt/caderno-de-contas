@@ -692,7 +692,7 @@ export default function LandingPage() {
             </details>
             <details>
               <summary>Como funciona o teste de 7 dias?</summary>
-              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Dentro do app, um aviso mostra quantos dias faltam e fica mais visível nos últimos 2 dias, para o fim do teste não pegar você de surpresa. Se você não assinar, o caderno entra em modo só leitura no fim do período: você continua vendo todos os seus dados, lançamentos, dívidas e gráficos, mas não lança, edita nem exclui nada até escolher um plano. Seus dados continuam guardados.</p>
+              <p>O teste começa no primeiro acesso e libera todos os recursos por uma semana, sem pedir cartão. Dentro do app, um aviso mostra quanto tempo falta, com dias, horas e minutos na última semana, e fica mais visível nos últimos 2 dias, para o fim do teste não pegar você de surpresa. Se você não assinar, o caderno entra em modo só leitura no fim do período: você continua vendo todos os seus dados, lançamentos, dívidas e gráficos, mas não lança, edita nem exclui nada até escolher um plano. Seus dados continuam guardados.</p>
             </details>
             <details>
               <summary>Como eu pago depois do teste?</summary>

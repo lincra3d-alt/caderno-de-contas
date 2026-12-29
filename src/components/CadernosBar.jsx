@@ -547,6 +547,7 @@ export default function CadernosBar({
                 assinante={assinatura.assinante}
                 status={assinatura.status}
                 admin={assinatura.admin}
+                agora={assinatura.agora}
               />
             )}
             {!somenteLeitura && (

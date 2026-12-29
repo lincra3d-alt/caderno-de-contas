@@ -594,11 +594,14 @@ export function proximoVencimentoAcesso(user, assinante, agora = new Date()) {
 // relógio no card brigando com ele. Acorda no vencimento do acesso
 // total, no fim do trecho pago (pagante vira liberado pelo presente
 // ou vencido), ao entrar na janela de aviso de 7 dias e, dentro
-// dessa janela, a cada virada de minuto, para a contagem de dias,
-// horas e minutos do card andar com o app aberto. Fora da janela,
-// nenhum tique por minuto: quem tem meses de acesso não rerenderiza
-// à toa. Administrador, bloqueado, vencido e sem cadastro não têm
-// contagem para andar e devolvem null.
+// dessa janela, a cada virada de minuto da contagem, calculada a
+// partir do fim do prazo: se o acesso termina às 18:20:40, o número
+// muda logo depois de 18:19:40, 18:18:40 e assim por diante, sem
+// esperar a virada do minuto do relógio de parede. Fora da janela,
+// nenhum tique por minuto: acorda só quando a contagem em dias de
+// Configurações muda ou ao entrar na janela, o que vier primeiro.
+// Administrador, bloqueado, vencido e sem cadastro não têm contagem
+// para andar e devolvem null.
 export function proximaAtualizacaoAssinatura(user, assinante, agora = new Date()) {
   if (!assinante || assinante.bloqueado || ehAdmin(user)) return null;
   const status = statusAssinatura(assinante, agora);
@@ -614,12 +617,21 @@ export function proximaAtualizacaoAssinatura(user, assinante, agora = new Date()
   const vencimentoTotal = proximoVencimentoAcesso(user, assinante, agora);
   if (vencimentoTotal) candidatos.push(vencimentoTotal);
   const janelaMs = DIAS_AVISO_RENOVACAO * 24 * 60 * 60 * 1000;
-  if (fimContagem.getTime() - agora.getTime() <= janelaMs) {
-    // Virada do próximo minuto, com uma folga curta para o minuto já
-    // ter virado quando o relógio acordar.
-    candidatos.push(new Date(Math.floor(agora.getTime() / 60000) * 60000 + 60000 + 50));
+  const restanteMs = fimContagem.getTime() - agora.getTime();
+  if (restanteMs <= janelaMs) {
+    // Próxima virada de minuto da contagem, a partir do fim do
+    // prazo, com uma folga curta para o minuto já ter virado quando
+    // o relógio acordar. Faltando menos de um minuto, o candidato do
+    // próprio vencimento chega antes e fecha o app na hora exata.
+    candidatos.push(new Date(agora.getTime() + (restanteMs % 60000) + 50));
   } else {
     candidatos.push(new Date(fimContagem.getTime() - janelaMs));
+    // Fora da janela a contagem mostrada é em dias inteiros
+    // arredondados para cima: acorda quando esse número muda, sem
+    // tique por minuto.
+    const diaMs = 24 * 60 * 60 * 1000;
+    const diasMostrados = Math.ceil(restanteMs / diaMs);
+    candidatos.push(new Date(fimContagem.getTime() - (diasMostrados - 1) * diaMs + 50));
   }
   const futuros = candidatos.filter((d) => d > agora);
   if (!futuros.length) return null;

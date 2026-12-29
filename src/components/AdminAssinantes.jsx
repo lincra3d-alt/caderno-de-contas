@@ -554,12 +554,12 @@ export default function AdminAssinantes() {
                           {admin ? "—" : formatarTerminoAcesso(a.pagoAte)}
                           {!admin && temPresenteAposPago(a) && (
                             <div style={{ fontWeight: 400, color: "var(--ink-soft)", fontSize: 12, marginTop: 2 }}>
-                              pago até {formatarData(trechoPagoAte(a))}, depois {origemPresente(a) === "cortesia" ? "cortesia" : "código"}
+                              pago até {formatarTerminoAcesso(trechoPagoAte(a))}, depois {origemPresente(a) === "cortesia" ? "cortesia" : "código"}
                             </div>
                           )}
                           {!admin && !temPresenteAposPago(a) && trechoPagoAte(a) && paraData(a.pagoAte) && trechoPagoAte(a) < paraData(a.pagoAte) && (
                             <div style={{ fontWeight: 400, color: "var(--ink-soft)", fontSize: 12, marginTop: 2 }}>
-                              trecho pago até {formatarData(trechoPagoAte(a))}
+                              trecho pago até {formatarTerminoAcesso(trechoPagoAte(a))}
                             </div>
                           )}
                         </td>

@@ -308,9 +308,13 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       teste da conta de teste com poucas horas (Editar teste) e
       entrar com ela. O card tem que mostrar as horas e os minutos
       que faltam de verdade, por exemplo "faltam 3 horas e 42
-      minutos", com a data e a hora do término no detalhe. Deixar o
-      app aberto e conferir a contagem descendo a cada minuto, sem
-      recarregar a página. Perto do fim, conferir "falta 1 minuto" e
+      minutos", com a data e a hora do término no detalhe. Abrir
+      Configurações e conferir que "Meu plano" diz exatamente o
+      mesmo tempo restante do card, também com 2 dias e 3 horas de
+      teste. Deixar o app aberto e conferir a contagem descendo a
+      cada minuto, sem recarregar a página, inclusive com o término
+      em segundos quebrados: o número muda na virada do minuto do
+      prazo, não na do relógio. Perto do fim, conferir "falta 1 minuto" e
       "falta menos de 1 minuto" e, ao vencer com o app aberto, a
       queda para o modo só leitura sem número negativo. Repetir a
       conferência com cortesia ou código de poucas horas e com o

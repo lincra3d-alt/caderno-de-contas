@@ -26,6 +26,30 @@ import {
 import { formatBRL } from "../lib/theme";
 import PlanosPagamento from "./PlanosPagamento";
 
+// Contagem única do tempo restante, usada no card e em "Meu plano"
+// nas configurações: os dois lugares dizem o mesmo número, com a
+// mesma verdade. Dentro da janela de aviso de 7 dias, dias, horas e
+// minutos precisos de tempoRestanteAcesso, sempre arredondando para
+// baixo. Acima de 7 dias, dias inteiros arredondados para cima,
+// como o card já mostrava para teste editado mais longo, sem tique
+// por minuto. Null se o prazo já passou: sem número negativo.
+function contagemRestante(fim, agora) {
+  const data = paraData(fim);
+  if (!data || data <= agora) return null;
+  const restanteMs = data.getTime() - agora.getTime();
+  if (restanteMs <= DIAS_AVISO_RENOVACAO * 24 * 60 * 60 * 1000) {
+    return tempoRestanteAcesso(data, agora);
+  }
+  const dias = Math.ceil(restanteMs / (24 * 60 * 60 * 1000));
+  const frase = `faltam ${dias} dias`;
+  return {
+    texto: `${dias} dias`,
+    singular: false,
+    frase,
+    fraseCapitalizada: frase.charAt(0).toUpperCase() + frase.slice(1),
+  };
+}
+
 // Modal de planos: escolha clicável, pagamento com valor travado no
 // plano escolhido, campo de código de liberação e suporte. Quem está
 // em teste, liberado sem pagamento (código ou cortesia) ou perto da renovação chega aqui pelo
@@ -117,18 +141,16 @@ export default function AssinaturaBanner({ user, assinante, status, admin, agora
   if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return montar(null);
 
   const urgente = vencido || dias <= 2;
-  // Contagem precisa do card, com o relógio da assinatura (o mesmo
-  // que fecha o app no vencimento e acorda a cada minuto na janela
-  // de aviso): faltando menos de um dia, horas e minutos de verdade;
-  // entre um e sete dias, dias e horas inteiras, sempre arredondando
-  // para baixo. Teste editado para mais de sete dias mantém a
-  // contagem em dias de antes, sem tique por minuto à toa.
+  // Contagem do card, com o relógio da assinatura (o mesmo que fecha
+  // o app no vencimento e acorda a cada virada de minuto da contagem
+  // na janela de aviso): a mesma contagemRestante de "Meu plano",
+  // para card e configurações nunca dizerem números diferentes.
   const fimContagem = status === "teste"
     ? paraData(assinante?.testeAte)
     : renovacao
       ? trechoPagoAte(assinante)
       : paraData(assinante?.pagoAte);
-  const tempo = !vencido && dias <= DIAS_AVISO_RENOVACAO ? tempoRestanteAcesso(fimContagem, agora) : null;
+  const tempo = vencido ? null : contagemRestante(fimContagem, agora);
   // Faltando menos de um dia, o aviso mostra a hora do término, não
   // só a data, em qualquer estado: teste, plano, cortesia ou código.
   const menosDeUmDia = Boolean(fimContagem && fimContagem.getTime() - agora.getTime() > 0 && fimContagem.getTime() - agora.getTime() < 24 * 60 * 60 * 1000);
@@ -219,10 +241,20 @@ export default function AssinaturaBanner({ user, assinante, status, admin, agora
 }
 
 // Plano atual da conta, para a seção "Minha conta" das configurações.
-// Funciona em teste, pagante e administrador.
-export function PlanoAtual({ user, assinante, status, admin }) {
+// Funciona em teste, pagante e administrador. A contagem é a mesma
+// do card, com o mesmo relógio da assinatura: pagante conta o trecho
+// pago, liberado conta o acesso total e teste conta o fim do teste.
+export function PlanoAtual({ user, assinante, status, admin, agora = new Date() }) {
   const [planosAbertos, setPlanosAbertos] = useState(false);
-  const dias = diasRestantesTeste(assinante);
+  const fimContagem = status === "pagante"
+    ? trechoPagoAte(assinante)
+    : status === "liberado"
+      ? paraData(assinante?.pagoAte)
+      : status === "teste"
+        ? paraData(assinante?.testeAte)
+        : null;
+  const tempo = admin ? null : contagemRestante(fimContagem, agora);
+  const contagem = tempo ? `${tempo.fraseCapitalizada} · ` : "";
 
   let titulo;
   let detalhe;
@@ -231,18 +263,18 @@ export function PlanoAtual({ user, assinante, status, admin }) {
     detalhe = "Acesso total ao Caderno de Contas, sem cobrança.";
   } else if (status === "pagante") {
     titulo = `Plano ${nomePlanoAssinatura(assinante?.plano)}`;
-    detalhe = temPresenteAposPago(assinante)
-      ? `Trecho pago até ${formatarData(trechoPagoAte(assinante))}. Depois, acesso liberado até ${formatarTerminoAcesso(assinante?.pagoAte)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}.`
-      : `Acesso liberado até ${formatarData(assinante?.pagoAte)}.`;
+    detalhe = temPresenteAposPago(assinante, agora)
+      ? `${tempo ? `${tempo.fraseCapitalizada} do trecho pago · ` : ""}Trecho pago até ${formatarTerminoAcesso(trechoPagoAte(assinante), agora)}. Depois, acesso liberado até ${formatarTerminoAcesso(assinante?.pagoAte, agora)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}.`
+      : `${contagem}Acesso liberado até ${formatarTerminoAcesso(assinante?.pagoAte, agora)}.`;
   } else if (status === "liberado") {
     titulo = origemLiberacao(assinante) === "cortesia" ? "Acesso liberado por cortesia" : "Acesso liberado";
     detalhe = pagouDeVerdade(assinante)
-      ? `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}, o trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, o semestral de ${formatBRL(PRECO_SEMESTRAL)} ou o anual de ${formatBRL(PRECO_ANUAL)}, que já estão desbloqueados para você.`
-      : `Liberado até ${formatarTerminoAcesso(assinante?.pagoAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e o trimestral é ${formatBRL(PRECO_TRIMESTRAL)}, liberados desde o início. Semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)} são liberados após o primeiro mês pago.`;
+      ? `${contagem}Liberado até ${formatarTerminoAcesso(assinante?.pagoAte, agora)}. Depois, escolha o mensal de ${formatBRL(PRECO_MENSAL)}, o trimestral de ${formatBRL(PRECO_TRIMESTRAL)}, o semestral de ${formatBRL(PRECO_SEMESTRAL)} ou o anual de ${formatBRL(PRECO_ANUAL)}, que já estão desbloqueados para você.`
+      : `${contagem}Liberado até ${formatarTerminoAcesso(assinante?.pagoAte, agora)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e o trimestral é ${formatBRL(PRECO_TRIMESTRAL)}, liberados desde o início. Semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)} são liberados após o primeiro mês pago.`;
   } else if (status === "teste") {
     titulo = "Teste grátis";
-    detalhe = dias
-      ? `${dias === 1 ? "Falta 1 dia" : `Faltam ${dias} dias`} · termina em ${formatarData(assinante?.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e o trimestral é ${formatBRL(PRECO_TRIMESTRAL)}, liberados desde o início. Semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)} são liberados após o primeiro mês pago.`
+    detalhe = tempo
+      ? `${tempo.fraseCapitalizada} · termina em ${formatarTerminoAcesso(assinante?.testeAte, agora)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)} e o trimestral é ${formatBRL(PRECO_TRIMESTRAL)}, liberados desde o início. Semestral de ${formatBRL(PRECO_SEMESTRAL)} e anual de ${formatBRL(PRECO_ANUAL)} são liberados após o primeiro mês pago.`
       : `Termina em ${formatarData(assinante?.testeAte)}.`;
   } else if (status === "vencido") {
     titulo = "Modo só leitura";
