@@ -535,6 +535,46 @@ export function diasRestantesTrechoPago(assinante, agora = new Date()) {
   return diasRestantesAte(trechoPagoAte(assinante), agora);
 }
 
+// Tempo restante legível para o card de aviso, sempre arredondando
+// para baixo: o texto nunca promete tempo que já não existe. Faltando
+// menos de um dia, mostra horas e minutos ("3 horas e 42 minutos",
+// "1 hora e 5 minutos", "42 minutos", "1 minuto" e, no último
+// minuto, "menos de 1 minuto"). Faltando um dia ou mais, mostra dias
+// e as horas inteiras que sobram ("2 dias e 3 horas"), sem os
+// minutos, que nessa distância só poluiriam o aviso. Devolve também
+// a frase com o verbo certo ("falta" ou "faltam") e a mesma frase
+// começando com maiúscula, para o começo do detalhe do card. Null se
+// a data já passou ou não é válida: quem chama decide o estado
+// vencido, sem número negativo nem texto quebrado.
+export function tempoRestanteAcesso(valor, agora = new Date()) {
+  const data = paraData(valor);
+  if (!data || data <= agora) return null;
+  const minutosTotais = Math.floor((data.getTime() - agora.getTime()) / 60000);
+  let texto;
+  let singular;
+  if (minutosTotais < 1) {
+    texto = "menos de 1 minuto";
+    singular = true;
+  } else if (minutosTotais < 60) {
+    texto = `${minutosTotais} minuto${minutosTotais === 1 ? "" : "s"}`;
+    singular = minutosTotais === 1;
+  } else if (minutosTotais < 24 * 60) {
+    const horas = Math.floor(minutosTotais / 60);
+    const minutos = minutosTotais % 60;
+    texto = `${horas} hora${horas === 1 ? "" : "s"}`;
+    if (minutos > 0) texto += ` e ${minutos} minuto${minutos === 1 ? "" : "s"}`;
+    singular = horas === 1;
+  } else {
+    const dias = Math.floor(minutosTotais / (24 * 60));
+    const horas = Math.floor((minutosTotais % (24 * 60)) / 60);
+    texto = `${dias} dia${dias === 1 ? "" : "s"}`;
+    if (horas > 0) texto += ` e ${horas} hora${horas === 1 ? "" : "s"}`;
+    singular = dias === 1;
+  }
+  const frase = `${singular ? "falta" : "faltam"} ${texto}`;
+  return { texto, singular, frase, fraseCapitalizada: frase.charAt(0).toUpperCase() + frase.slice(1) };
+}
+
 // Instante em que o acesso total acaba, para fechar o app aberto na
 // hora do vencimento sem esperar a tela atualizar. Considera teste e
 // acesso liberado; devolve null para administrador, bloqueado, sem
@@ -547,6 +587,43 @@ export function proximoVencimentoAcesso(user, assinante, agora = new Date()) {
   // O acesso vale até a maior das datas vigentes: teste e liberado se
   // somam na base das liberações, então o fim é a maior delas.
   return new Date(Math.max(...candidatos.map((d) => d.getTime())));
+}
+
+// Próximo instante em que o relógio da assinatura precisa acordar:
+// é o mesmo relógio que fecha o app no vencimento, sem um segundo
+// relógio no card brigando com ele. Acorda no vencimento do acesso
+// total, no fim do trecho pago (pagante vira liberado pelo presente
+// ou vencido), ao entrar na janela de aviso de 7 dias e, dentro
+// dessa janela, a cada virada de minuto, para a contagem de dias,
+// horas e minutos do card andar com o app aberto. Fora da janela,
+// nenhum tique por minuto: quem tem meses de acesso não rerenderiza
+// à toa. Administrador, bloqueado, vencido e sem cadastro não têm
+// contagem para andar e devolvem null.
+export function proximaAtualizacaoAssinatura(user, assinante, agora = new Date()) {
+  if (!assinante || assinante.bloqueado || ehAdmin(user)) return null;
+  const status = statusAssinatura(assinante, agora);
+  const fimContagem = status === "teste"
+    ? paraData(assinante.testeAte)
+    : status === "pagante"
+      ? trechoPagoAte(assinante)
+      : status === "liberado"
+        ? paraData(assinante.pagoAte)
+        : null;
+  if (!fimContagem || fimContagem <= agora) return null;
+  const candidatos = [fimContagem];
+  const vencimentoTotal = proximoVencimentoAcesso(user, assinante, agora);
+  if (vencimentoTotal) candidatos.push(vencimentoTotal);
+  const janelaMs = DIAS_AVISO_RENOVACAO * 24 * 60 * 60 * 1000;
+  if (fimContagem.getTime() - agora.getTime() <= janelaMs) {
+    // Virada do próximo minuto, com uma folga curta para o minuto já
+    // ter virado quando o relógio acordar.
+    candidatos.push(new Date(Math.floor(agora.getTime() / 60000) * 60000 + 60000 + 50));
+  } else {
+    candidatos.push(new Date(fimContagem.getTime() - janelaMs));
+  }
+  const futuros = candidatos.filter((d) => d > agora);
+  if (!futuros.length) return null;
+  return new Date(Math.min(...futuros.map((d) => d.getTime())));
 }
 
 export function formatarData(valor) {

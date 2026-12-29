@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { doc, getDoc, onSnapshot, serverTimestamp, Timestamp, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
-import { DIAS_TESTE, acessoLiberado, ehAdmin, idEventoCadastro, podeVerCaderno, proximoVencimentoAcesso, somenteLeitura, statusAssinatura } from "../lib/assinatura";
+import { DIAS_TESTE, acessoLiberado, ehAdmin, idEventoCadastro, podeVerCaderno, proximaAtualizacaoAssinatura, proximoVencimentoAcesso, somenteLeitura, statusAssinatura } from "../lib/assinatura";
 import { montarEventoHistorico, refHistorico } from "../lib/historico";
 
 // Cria o documento inicial no primeiro acesso, junto com o evento de
@@ -115,15 +115,19 @@ export function useAssinatura(user) {
     };
   }, [user]);
 
-  // Timer do vencimento: agenda para o instante em que o acesso
-  // total acaba e recalcula o status ali. Teto do setTimeout é
-  // respeitado em pedaços, sem loop: cada disparo ou recalcula e
-  // reagenda pelo efeito, ou o acesso já venceu e não há novo timer.
+  // Timer do vencimento e da contagem do card, um relógio só: agenda
+  // para o próximo instante que importa (virada de minuto dentro da
+  // janela de aviso de 7 dias, entrada nessa janela, fim do trecho
+  // pago ou vencimento do acesso total) e recalcula o status ali.
+  // Teto do setTimeout é respeitado em pedaços, sem loop: cada
+  // disparo ou recalcula e reagenda pelo efeito, ou o acesso já
+  // venceu e não há novo timer.
   useEffect(() => {
     if (!user || ehAdmin(user) || !assinante) return undefined;
     const vencimento = proximoVencimentoAcesso(user, assinante, new Date());
-    if (!vencimento) return undefined;
-    const restante = vencimento.getTime() - Date.now();
+    const proxima = proximaAtualizacaoAssinatura(user, assinante, new Date());
+    if (!proxima) return undefined;
+    const restante = proxima.getTime() - Date.now();
     if (restante <= 0) {
       setAgora(new Date());
       return undefined;

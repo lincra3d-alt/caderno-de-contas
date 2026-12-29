@@ -21,6 +21,7 @@ import {
   origemLiberacao,
   paraData,
   pagouDeVerdade,
+  tempoRestanteAcesso,
 } from "../lib/assinatura";
 import { formatBRL } from "../lib/theme";
 import PlanosPagamento from "./PlanosPagamento";
@@ -69,7 +70,7 @@ function PlanosDialog({ user, assinante, onClose, renovacao = false, abrirNoCodi
 // código e suporte acessíveis pelo modal. Discreto no começo e mais
 // visível nos últimos 2 dias. Some quando a pessoa paga ou renova e
 // nunca aparece para o administrador.
-export default function AssinaturaBanner({ user, assinante, status, admin, planosAbertosInicial = false }) {
+export default function AssinaturaBanner({ user, assinante, status, admin, agora = new Date(), planosAbertosInicial = false }) {
   const [planosAbertos, setPlanosAbertos] = useState(planosAbertosInicial);
 
   const renovacao = status === "pagante";
@@ -106,50 +107,65 @@ export default function AssinaturaBanner({ user, assinante, status, admin, plano
   const dias = vencido
     ? null
     : status === "teste"
-      ? diasRestantesTeste(assinante)
+      ? diasRestantesTeste(assinante, agora)
       : renovacao
-        ? diasRestantesTrechoPago(assinante)
-        : diasRestantesPlano(assinante);
+        ? diasRestantesTrechoPago(assinante, agora)
+        : diasRestantesPlano(assinante, agora);
   if (!vencido && !dias) return montar(null);
   // Quem paga ou está liberado sem pagamento só é avisado na última semana; antes
   // disso, silêncio.
   if ((renovacao || liberadoSemPagamento) && dias > DIAS_AVISO_RENOVACAO) return montar(null);
 
   const urgente = vencido || dias <= 2;
-  // Cortesia ou código de minutos/horas: faltando menos de um dia, o
-  // aviso mostra a hora do término, não só a data.
-  const fimAcesso = paraData(assinante?.pagoAte);
-  const menosDeUmDia = Boolean(fimAcesso && fimAcesso.getTime() - Date.now() > 0 && fimAcesso.getTime() - Date.now() < 24 * 60 * 60 * 1000);
+  // Contagem precisa do card, com o relógio da assinatura (o mesmo
+  // que fecha o app no vencimento e acorda a cada minuto na janela
+  // de aviso): faltando menos de um dia, horas e minutos de verdade;
+  // entre um e sete dias, dias e horas inteiras, sempre arredondando
+  // para baixo. Teste editado para mais de sete dias mantém a
+  // contagem em dias de antes, sem tique por minuto à toa.
+  const fimContagem = status === "teste"
+    ? paraData(assinante?.testeAte)
+    : renovacao
+      ? trechoPagoAte(assinante)
+      : paraData(assinante?.pagoAte);
+  const tempo = !vencido && dias <= DIAS_AVISO_RENOVACAO ? tempoRestanteAcesso(fimContagem, agora) : null;
+  // Faltando menos de um dia, o aviso mostra a hora do término, não
+  // só a data, em qualquer estado: teste, plano, cortesia ou código.
+  const menosDeUmDia = Boolean(fimContagem && fimContagem.getTime() - agora.getTime() > 0 && fimContagem.getTime() - agora.getTime() < 24 * 60 * 60 * 1000);
   const nomePlano = nomePlanoAssinatura(assinante?.plano);
   const texto = vencido
     ? "Seu acesso terminou: modo só leitura"
     : renovacao
-    ? dias === 1
-      ? `Seu plano ${nomePlano} vence em 1 dia`
-      : `Seu plano ${nomePlano} vence em ${dias} dias`
-    : liberadoSemPagamento
-      ? `Seu acesso está liberado até ${formatarTerminoAcesso(assinante.pagoAte)}`
+    ? tempo
+      ? `Seu plano ${nomePlano} vence em ${tempo.texto}`
       : dias === 1
-        ? "Você está no teste grátis, falta 1 dia"
-        : `Você está no teste grátis, faltam ${dias} dias`;
-  const presenteDepois = renovacao && temPresenteAposPago(assinante);
+        ? `Seu plano ${nomePlano} vence em 1 dia`
+        : `Seu plano ${nomePlano} vence em ${dias} dias`
+    : liberadoSemPagamento
+      ? `Seu acesso está liberado até ${formatarTerminoAcesso(assinante.pagoAte, agora)}`
+      : tempo
+        ? `Você está no teste grátis, ${tempo.frase}`
+        : dias === 1
+          ? "Você está no teste grátis, falta 1 dia"
+          : `Você está no teste grátis, faltam ${dias} dias`;
+  const presenteDepois = renovacao && temPresenteAposPago(assinante, agora);
   const detalhe = vencido
     ? `${TEXTO_SOMENTE_LEITURA} Planos: mensal ${formatBRL(PRECO_MENSAL)}, trimestral ${formatBRL(PRECO_TRIMESTRAL)}, semestral ${formatBRL(PRECO_SEMESTRAL)} e anual ${formatBRL(PRECO_ANUAL)}, com mensal e trimestral liberados desde o início e semestral e anual liberados após o primeiro mês pago. Fale com o suporte em ${EMAIL_SUPORTE} se precisar de ajuda.`
     : renovacao
       ? presenteDepois
-      ? `Seu trecho pago vence em ${formatarData(trechoPagoAte(assinante))}. Depois, seu acesso continua liberado até ${formatarTerminoAcesso(assinante.pagoAte)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}. Renove para continuar como pagante sem interrupção.`
+      ? `Seu trecho pago vence em ${formatarTerminoAcesso(trechoPagoAte(assinante), agora)}. Depois, seu acesso continua liberado até ${formatarTerminoAcesso(assinante.pagoAte, agora)} por ${origemPresente(assinante) === "cortesia" ? "cortesia" : "código"}. Renove para continuar como pagante sem interrupção.`
       : urgente
-        ? `Seu acesso termina em ${formatarTerminoAcesso(assinante.pagoAte)}. Renove para continuar lançando sem interrupção. Depois do vencimento, o caderno fica em modo só leitura.`
+        ? `Seu acesso termina em ${formatarTerminoAcesso(assinante.pagoAte, agora)}. Renove para continuar lançando sem interrupção. Depois do vencimento, o caderno fica em modo só leitura.`
         : `Vence em ${formatarData(assinante.pagoAte)}. Renove antes para continuar sem interrupção.`
     : liberadoSemPagamento
       ? menosDeUmDia
-        ? `Termina em ${formatarDataHora(assinante.pagoAte)}. Escolha um plano para continuar depois desse horário.`
+        ? `${tempo ? `${tempo.fraseCapitalizada}. ` : ""}Termina em ${formatarDataHora(assinante.pagoAte)}. Escolha um plano para continuar depois desse horário.`
         : urgente
-          ? `Falta${dias === 1 ? "" : "m"} ${dias} dia${dias === 1 ? "" : "s"}. Escolha um plano para continuar depois dessa data.`
-          : `Faltam ${dias} dias. Depois dessa data, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`
+          ? `${tempo ? tempo.fraseCapitalizada : `Falta${dias === 1 ? "" : "m"} ${dias} dia${dias === 1 ? "" : "s"}`}. Escolha um plano para continuar depois dessa data.`
+          : `${tempo ? tempo.fraseCapitalizada : `Faltam ${dias} dias`}. Depois dessa data, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`
       : urgente
-        ? `Seu teste termina em ${formatarData(assinante.testeAte)}. Escolha um plano para continuar lançando. Depois do teste, o caderno fica em modo só leitura.`
-        : `Termina em ${formatarData(assinante.testeAte)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`;
+        ? `Seu teste termina em ${formatarTerminoAcesso(assinante.testeAte, agora)}. Escolha um plano para continuar lançando. Depois do teste, o caderno fica em modo só leitura.`
+        : `Termina em ${formatarTerminoAcesso(assinante.testeAte, agora)}. Depois, o mensal é ${formatBRL(PRECO_MENSAL)}/mês.`;
 
   return montar(
     <div style={{ maxWidth: 1120, margin: "0 auto", width: "100%", padding: "16px clamp(16px, 4vw, 32px) 0", boxSizing: "border-box" }}>

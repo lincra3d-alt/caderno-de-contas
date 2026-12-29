@@ -303,6 +303,19 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       continuam no histórico. Conferir também uma divisão com
       parte já recebida: cancelar "Apagar parte já recebida" não
       mostra erro nem altera a divisão.
+- [ ] Repetir na prévia depois do ajuste da contagem do card de
+      aviso, somente com conta de teste: pelo painel, deixar o
+      teste da conta de teste com poucas horas (Editar teste) e
+      entrar com ela. O card tem que mostrar as horas e os minutos
+      que faltam de verdade, por exemplo "faltam 3 horas e 42
+      minutos", com a data e a hora do término no detalhe. Deixar o
+      app aberto e conferir a contagem descendo a cada minuto, sem
+      recarregar a página. Perto do fim, conferir "falta 1 minuto" e
+      "falta menos de 1 minuto" e, ao vencer com o app aberto, a
+      queda para o modo só leitura sem número negativo. Repetir a
+      conferência com cortesia ou código de poucas horas e com o
+      resgate de um código de 30 dias com o modal aberto: a
+      mensagem de sucesso continua na tela.
 - [ ] Link público de parcelas: compartilhar uma compra parcelada,
       abrir o link sem login e confirmar que mostra parcelas/itens.
       Link antigo (sem expiração) continua abrindo; link novo expira

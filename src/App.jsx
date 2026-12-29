@@ -1669,6 +1669,7 @@ function Ledger({ user, householdId, households, sharedHouseholds, switchHouseho
             assinante={assinatura.assinante}
             status={assinatura.status}
             admin={assinatura.admin}
+            agora={assinatura.agora}
           />
         )}
 
