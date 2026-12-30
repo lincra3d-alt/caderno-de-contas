@@ -28,7 +28,6 @@ export const globalStyle = `
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap');
 
   * { box-sizing: border-box; }
-  :root { --cdc-reserva-inferior: 72px; }
   body { margin: 0; background: #F4F8F6; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   button { font-family: inherit; }
 
@@ -50,7 +49,7 @@ export const globalStyle = `
     border-bottom: 1px solid var(--line);
   }
   .cdc-topbar-inner { max-width: 1120px; margin: 0 auto; padding: 16px 32px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .cdc-page { max-width: 1120px; width: 100%; margin: 0 auto; padding: 28px 32px calc(var(--cdc-reserva-inferior) + 16px); }
+  .cdc-page { max-width: 1120px; width: 100%; margin: 0 auto; padding: 28px 32px 40px; }
   .cdc-page-narrow > * { max-width: 780px; }
 
   .cdc-nav-section { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(241,250,238,0.45); padding: 0 12px; margin: 22px 0 8px; }
@@ -129,9 +128,9 @@ export const globalStyle = `
   ::selection { background: var(--seafoam); color: var(--ink); }
 
   /* Janelas sobre a página */
-  .cdc-overlay { position: fixed; inset: 0; background: rgba(26,35,50,0.45); z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: 64px 16px var(--cdc-reserva-inferior); overflow-y: auto; animation: cdcFade 0.15s ease; }
-  .cdc-pin-banner { position: fixed; right: 16px; bottom: var(--cdc-reserva-inferior); z-index: 60; max-width: 360px; width: calc(100vw - 32px); }
-  .cdc-sticky-actions { position: sticky; bottom: var(--cdc-reserva-inferior); }
+  .cdc-overlay { position: fixed; inset: 0; background: rgba(26,35,50,0.45); z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: 64px 16px 32px; overflow-y: auto; animation: cdcFade 0.15s ease; }
+  .cdc-pin-banner { position: fixed; right: 16px; bottom: 16px; z-index: 60; max-width: 360px; width: calc(100vw - 32px); }
+  .cdc-sticky-actions { position: sticky; bottom: 16px; }
   .cdc-dialog { width: 100%; max-width: 620px; background: var(--surface); border-radius: 16px; box-shadow: 0 24px 60px rgba(26,35,50,0.3); animation: cdcRise 0.18s ease; }
   .cdc-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--line); }
   .cdc-dialog-body { padding: 20px 22px 22px; }
@@ -153,12 +152,13 @@ export const globalStyle = `
     .cdc-mobilebar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--ink); color: var(--cream); position: sticky; top: 0; z-index: 31; }
     .cdc-topbar { top: 58px; }
     .cdc-topbar-inner { padding: 14px 16px; }
-    :root { --cdc-reserva-inferior: 144px; }
-    .cdc-page { padding: 20px 16px calc(var(--cdc-reserva-inferior) + 24px); }
+    .cdc-page { padding: 20px 16px calc(88px + env(safe-area-inset-bottom)); }
     .cdc-bottomnav {
-      display: flex; position: fixed; bottom: calc(64px + env(safe-area-inset-bottom)); left: 8px; right: 8px; z-index: 32; background: var(--surface);
-      border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 30px rgba(26,35,50,0.16); padding: 6px 4px;
+      display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 32; background: var(--surface);
+      border-top: 1px solid var(--line); box-shadow: 0 -6px 24px rgba(26,35,50,0.10); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     }
+    .cdc-pin-banner { bottom: calc(76px + env(safe-area-inset-bottom)); }
+    .cdc-sticky-actions { bottom: calc(76px + env(safe-area-inset-bottom)); }
     .cdc-bottomnav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; border: none; background: none; padding: 6px 2px; font-size: 11px; font-weight: 600; color: var(--ink-faint); cursor: pointer; position: relative; }
     .cdc-bottomnav button.ativo { color: var(--ink); }
     .cdc-bottomnav .cdc-dot { position: absolute; top: 2px; right: calc(50% - 16px); min-width: 16px; height: 16px; border-radius: 999px; background: var(--expense); color: #fff; font-size: 10px; display: flex; align-items: center; justify-content: center; padding: 0 4px; }

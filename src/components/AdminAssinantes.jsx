@@ -464,7 +464,7 @@ export default function AdminAssinantes() {
         </div>
       </header>
 
-      <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 24px 96px" }}>
+      <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 24px 40px" }}>
         <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14, marginBottom: 22 }}>
           {cards.map(({ label, valor, Icon }) => (
             <article key={label} className="cdc-card" style={{ padding: 18 }}>

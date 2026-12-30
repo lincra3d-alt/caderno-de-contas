@@ -758,7 +758,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <footer style={{ borderTop: "1px solid var(--line)", padding: "26px 0 96px", fontSize: 13, color: "var(--ink-soft)" }}>
+      <footer style={{ borderTop: "1px solid var(--line)", padding: "26px 0 32px", fontSize: 13, color: "var(--ink-soft)" }}>
         <div className="lp-wrap" style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <span>© {new Date().getFullYear()} Caderno de Contas</span>
           <VersaoRodape />

@@ -372,7 +372,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
         alignItems: "center",
         justifyContent: "center",
         zIndex: 100,
-        padding: "16px 16px var(--cdc-reserva-inferior, 72px)",
+        padding: 16,
       }}
     >
       <div
@@ -383,7 +383,7 @@ export default function TransactionModal({ entry, allEntries, debts, categories,
           boxShadow: "0 12px 32px rgba(27,42,61,0.25)",
           maxWidth: 420,
           width: "100%",
-          maxHeight: "calc(100dvh - var(--cdc-reserva-inferior, 72px) - 32px)",
+          maxHeight: "calc(100dvh - 32px)",
           overflowY: "auto",
           padding: 24,
           position: "relative",
