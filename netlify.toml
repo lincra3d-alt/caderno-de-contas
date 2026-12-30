@@ -2,6 +2,20 @@
   command = "npm run build"
   publish = "dist"
 
+# O app chama /api/nfce e /api/dicas nas duas hospedagens. Na Cloudflare
+# Pages quem responde são as funções de functions/api; aqui na Netlify estes
+# rewrites apontam para as funções gêmeas de netlify/functions. Precisam vir
+# antes do rewrite geral do aplicativo de página única.
+[[redirects]]
+  from = "/api/nfce"
+  to = "/.netlify/functions/nfce"
+  status = 200
+
+[[redirects]]
+  from = "/api/dicas"
+  to = "/.netlify/functions/dicas"
+  status = 200
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

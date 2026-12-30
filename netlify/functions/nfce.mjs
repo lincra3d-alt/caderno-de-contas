@@ -2,6 +2,11 @@
 // app ler direto (a Sefaz não libera acesso de outros sites). Só aceita
 // endereços do governo (.gov.br), para não virar um proxy aberto.
 // Devolve o HTML; quem lê os itens e o total é o app.
+//
+// Versão Netlify, alcançada pelo rewrite /api/nfce do netlify.toml. A gêmea
+// da Cloudflare fica em functions/api/nfce.js, então o app chama o mesmo
+// caminho nas duas hospedagens. Manter as duas iguais: qualquer mudança
+// aqui vai também na gêmea.
 
 const LIMITE = 2 * 1024 * 1024;
 

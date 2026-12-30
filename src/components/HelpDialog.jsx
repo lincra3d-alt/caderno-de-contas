@@ -256,11 +256,12 @@ function Resposta({ item, aberta, onToggle }) {
   );
 }
 
-// Envia pelo Netlify Forms. O email de destino fica configurado no painel do
-// Netlify, então não aparece no código do site.
+// Envia para /api/dicas, que existe nas duas hospedagens e encaminha para o
+// Netlify Forms. O email de destino fica configurado no painel do Netlify,
+// então não aparece no código do site.
 async function enviarMensagem(campos) {
   const corpo = new URLSearchParams({ "form-name": "dicas", ...campos }).toString();
-  const resp = await fetch("/", {
+  const resp = await fetch("/api/dicas", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: corpo,

@@ -360,3 +360,72 @@ Fazer com uma conta que nunca entrou, como um estranho faria:
       sem saber.
 - [ ] Com volume, automatizar o pagamento (Mercado Pago/Asaas) para a
       liberação não depender de conferência manual de comprovante.
+
+## Migração da hospedagem para a Cloudflare Pages (29/12/2026)
+
+Motivo: sair do selo "Powered by Netlify" em cima dos botões e dos
+créditos do plano gratuito da Netlify, que pausam o site quando acabam.
+Na Cloudflare Pages gratuita a visita é grátis e ilimitada, sem selo.
+Endereço novo: `lincramoney.pages.dev`. O site da Netlify continua no ar
+durante a migração e a mesma base de código serve os dois.
+
+Como as duas hospedagens convivem:
+
+- O app chama `/api/nfce` (consulta da nota na Sefaz) e `/api/dicas`
+  (Dúvidas e dicas) nas duas. Na Cloudflare quem responde são as funções
+  de `functions/api/`; na Netlify, os rewrites do `netlify.toml` apontam
+  para as funções gêmeas de `netlify/functions/`. Mudança numa função vai
+  também na gêmea.
+- A dica continua sendo encaminhada para o Netlify Forms, onde o email de
+  destino está configurado. Antes de aposentar a Netlify de vez, trocar
+  esse destino, senão a dica para de entregar.
+- Aplicativo de página única: a Cloudflare Pages serve o `index.html`
+  para rota que não é arquivo quando não existe `404.html` na saída, e a
+  nossa saída não tem. Não criar `404.html` nem `_redirects` com `/*`,
+  para não arriscar cobrir as funções `/api/*`.
+- `public/_headers` guarda `/assets/*` por um ano nas duas hospedagens.
+- Não há variável de ambiente no build nem cabeçalho especial da Netlify
+  além disso. O formulário oculto `dicas` do `index.html` continua sendo
+  o que o Netlify Forms reconhece no destino do encaminhamento.
+
+Configuração exata na tela da Cloudflare:
+
+- [ ] Conta gratuita criada com o email pessoal do Junior.
+- [ ] Workers & Pages > Create application. Na tela de criação, usar o
+      link "Continue to Pages" (fluxo clássico do Pages). Sem isso a
+      Cloudflare cria um Worker, o endereço vira
+      `lincramoney.<conta>.workers.dev` e a pasta `functions/` não é
+      reconhecida do mesmo jeito.
+- [ ] Connect to Git, autorizar só o repositório
+      `lincra3d-alt/caderno-de-contas`.
+- [ ] Nome do projeto: `lincramoney` (é o que vira
+      `lincramoney.pages.dev`). Branch de produção: `main`.
+- [ ] Build command: `npm run build`. Pasta de saída: `dist`.
+      Pasta raiz: a padrão. Sem variável de ambiente obrigatória.
+- [ ] Antes do primeiro login no endereço novo, adicionar
+      `lincramoney.pages.dev` nos domínios autorizados do Firebase
+      (Authentication > Settings > Authorized domains). Sem isso o login
+      com Google é recusado no endereço novo, mesmo com o site no ar.
+
+Conferir depois de publicar na Cloudflare, antes de divulgar o endereço
+novo:
+
+- [ ] Página inicial abre sem selo, no celular e no desktop, e nenhum
+      botão fica coberto.
+- [ ] Login com Google funciona no endereço novo e o caderno carrega.
+- [ ] Rota direta abre: `/admin` logado como administrador e um link
+      compartilhado de parcelas sem login.
+- [ ] Nota fiscal por QR: escanear uma nota de verdade e conferir loja,
+      itens e total vindos da Sefaz pelo `/api/nfce` novo.
+- [ ] Dúvidas e dicas: enviar uma dica de teste pelo endereço novo e
+      confirmar que ela chegou no email de destino.
+- [ ] O site da Netlify continua abrindo igual durante a conferência.
+
+Depois que a Cloudflare estiver conferida:
+
+- [ ] Divulgar só o endereço novo. Manter a Netlify no ar por um tempo
+      como caminho de volta e porque a dica ainda é encaminhada para o
+      Netlify Forms.
+- [ ] Antes de desligar a Netlify: trocar o destino da dica, decidir o
+      destino do endereço antigo para quem tiver o link salvo e só então
+      remover o workflow de publicação da Netlify e as funções gêmeas.

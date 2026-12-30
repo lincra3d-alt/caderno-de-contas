@@ -246,7 +246,9 @@ export async function consultarSefaz(url) {
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 15000);
-    const r = await fetch(`/.netlify/functions/nfce?url=${encodeURIComponent(url)}`, { signal: ctrl.signal });
+    // /api/nfce existe nas duas hospedagens: função da Cloudflare Pages e,
+    // na Netlify, rewrite do netlify.toml para a função de lá.
+    const r = await fetch(`/api/nfce?url=${encodeURIComponent(url)}`, { signal: ctrl.signal });
     clearTimeout(t);
     if (!r.ok) return null;
     const j = await r.json().catch(() => null);

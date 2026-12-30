@@ -1,0 +1,5 @@
+# Arquivos de /assets têm o nome com código da versão, então podem ficar
+# guardados no navegador por um ano: versão nova gera nome novo. Vale na
+# Cloudflare Pages e na Netlify, que leem este mesmo arquivo.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
